@@ -415,7 +415,25 @@ const PAGE = `<!doctype html>
   .card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
   #login{display:flex;flex-direction:column;gap:10px;margin:auto 0;min-height:0;overflow-y:auto}
   #login p{margin:0;color:#6e6e73;font-size:16px;line-height:1.6}
-  #board{display:none;flex:1;min-height:0;flex-direction:column}
+  #board{display:none;flex:1;min-height:0;min-width:0;flex-direction:column}
+  #boardHeader{flex:none;min-width:0}
+  body.board-active #loginTitle{display:none}
+  body.vp-tight.composer-focus #boardHeader{display:none}
+  /* Unfolded portrait: reuse the same header and controls in a narrow side rail.
+     Keep the OS safe-area intact; never attempt to move the native status bar. */
+  body.rail-portrait #board{flex-direction:row;gap:10px}
+  body.rail-portrait #boardHeader{width:76px;display:flex;flex-direction:column;align-items:stretch;gap:12px;overflow-y:auto;overflow-x:hidden;padding:5px 2px;box-sizing:border-box}
+  body.rail-portrait #boardTitle{font-size:16px;line-height:1.15;flex-direction:column;align-items:center;text-align:center;gap:5px;margin:0}
+  body.rail-portrait #boardTitle .livedot{width:8px;height:8px}
+  body.rail-portrait #topbar{flex-direction:column;justify-content:flex-start;align-items:stretch;text-align:center;gap:12px;margin:0}
+  body.rail-portrait #who{font-size:12px;line-height:1.3}
+  body.rail-portrait #who b{display:block;font-size:14px;margin-top:4px}
+  body.rail-portrait #topbtns{flex-direction:column;gap:8px}
+  body.rail-portrait #toolsBtn,body.rail-portrait #logout{width:100%;padding:6px 4px;min-height:44px;font-size:14px}
+  body.rail-portrait.kb-open.composer-focus #boardHeader{display:none}
+  body.rail-portrait #layout{margin:0}
+  body.rail-portrait #msgs{padding-top:0}
+  body.rail-portrait #boardHeader::-webkit-scrollbar{display:none}
   #topbar{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;flex:none;min-width:0}
   #topbtns{display:flex;gap:6px;flex:none}
   #toolsBtn{width:auto;min-height:44px;padding:7px 12px;font-size:15px;background:#e8e8ed;color:#1d1d1f}
@@ -570,7 +588,7 @@ const PAGE = `<!doctype html>
     #tags button{background:#2c2c2e;color:#f5f5f7}
   }
 </style></head><body><main>
-<h1><span class="livedot" aria-hidden="true"></span>AI Board <span class="version">v0.5</span></h1>
+<h1 id="loginTitle"><span class="livedot" aria-hidden="true"></span>AI Board <span class="version">v0.5</span></h1>
 
 <!-- 未登入：只有登入畫面，看不到任何留言 -->
 <form id="login" class="card">
@@ -583,6 +601,8 @@ const PAGE = `<!doctype html>
 
 <!-- 登入後：留言列表 + 留言框，不再顯示名字/密碼欄位 -->
 <div id="board">
+  <header id="boardHeader" aria-label="AI Board 狀態和功能">
+  <h1 id="boardTitle"><span class="livedot" aria-hidden="true"></span><span>AI Board</span><span class="version">v0.5</span></h1>
   <div id="topbar">
     <div id="who"></div>
     <div id="topbtns">
@@ -590,6 +610,7 @@ const PAGE = `<!doctype html>
       <button id="logout" type="button">登出</button>
     </div>
   </div>
+  </header>
   <div id="layout">
   <section id="maincol">
   <div id="messageArea">
@@ -772,6 +793,7 @@ async function refresh(){
 function showBoard(){
   $("login").style.display="none";
   $("board").style.display="flex";
+  document.body.classList.add("board-active");
   $("who").innerHTML="目前身分：<b>"+esc(localStorage.getItem("board_author")||"")+"</b>";
   refresh();
   if(!timer)timer=setInterval(refresh,5000);
@@ -782,6 +804,7 @@ function logout(msg){
   lastId=0;allMsgs=[];unseen=0;unseenMentions=0;following=true;updatePill();
   $("msgs").innerHTML="";$("text").value="";clearFiles();syncTagButtons();renderTools();
   $("board").style.display="none";
+  document.body.classList.remove("board-active");
   $("login").style.display="flex";
   $("password").value="";
   $("loginErr").textContent=msg||"";
@@ -909,42 +932,50 @@ $("newPill").addEventListener("click",()=>{
 // Visual viewport follows the visible screen, including Safari keyboard panning.
 // Use layout width (not visual width) so pinch zoom doesn't masquerade as a fold/rotation.
 // Keep per-orientation baselines and use focused editable + occlusion as keyboard evidence.
-let lastAppH=0,lastAppTop=-1,vpRaf=0,baseW=0,baseH=0,keyboardWasOpen=false;
+let lastAppH=0,lastAppTop=-1,lastAppW=0,vpRaf=0,baseW=0,baseH=0,keyboardWasOpen=false,settleTimers=[];
 const viewportBaselines=new Map();
 function syncViewport(){
   vpRaf=0;
   const vv=window.visualViewport;
   const zoomed=vv&&Math.abs(vv.scale-1)>.05;
-  const h=Math.round(vv&&!zoomed?vv.height:window.innerHeight);
-  const top=Math.round(vv&&!zoomed?vv.offsetTop:0);
   const w=document.documentElement.clientWidth||window.innerWidth;
+  // Safari reports layout and visual viewport changes in different frames during
+  // repeated rotations. Do not combine an old orientation's height/offset with
+  // a new layout width. A normal-scale viewport should span the layout width.
+  const coherent=vv&&!zoomed&&Math.abs(vv.width-w)<=Math.max(8,w*.03);
+  const layoutH=document.documentElement.clientHeight||window.innerHeight;
+  const h=Math.max(1,Math.round(coherent?vv.height:layoutH));
+  const top=Math.max(0,Math.round(coherent?vv.offsetTop:0));
   const focused=document.activeElement;
   const editable=!!(focused&&focused.matches('textarea,input:not([type="file"]):not([type="button"]):not([type="submit"])'));
-  const layoutH=document.documentElement.clientHeight||window.innerHeight;
   const resized=w!==baseW;
   if(resized){
     baseW=w;
     // If we rotate/unfold while typing, prefer the previously observed full height.
     // On a new layout Safari usually still exposes layoutH; on a resize-content
     // browser, screen.height is a conservative temporary baseline until blur.
+    const screenMatches=Math.abs(window.screen.width-w)<=Math.max(12,w*.04);
     baseH=Math.max(h,layoutH,viewportBaselines.get(w)||0,
-      editable&&keyboardWasOpen?window.screen.height:0);
+      editable&&keyboardWasOpen&&screenMatches?window.screen.height:0);
   }
   if(!editable||!keyboardWasOpen)baseH=Math.max(baseH,h,layoutH);
-  // Safari keeps the layout viewport; Android may resize it. Keep keyboard state
-  // through an orientation change while focused, but do not mistake pinch zoom for it.
   const occlusion=Math.max(layoutH-h,baseH-h,top);
-  const keyboard=!zoomed&&editable&&occlusion>100;
-  if(!editable){baseH=Math.max(h,layoutH);viewportBaselines.set(w,baseH);}
+  // Preserve keyboard state only for the transient mismatched geometry; a
+  // coherent sample determines whether the keyboard actually remains visible.
+  const keyboard=!zoomed&&editable&&(coherent?occlusion>100:keyboardWasOpen);
+  if(!editable&&(!vv||coherent)&&!zoomed){baseH=Math.max(h,layoutH);viewportBaselines.set(w,baseH);}
   keyboardWasOpen=keyboard;
   const body=document.body;
+  const rail=w>=560&&w<840&&Math.max(baseH,layoutH,h)>w*1.05;
+  const railChanged=rail!==body.classList.contains("rail-portrait");
+  body.classList.toggle("rail-portrait",rail);
   body.classList.toggle("composer-focus",focused===$("text"));
   body.classList.toggle("kb-open",keyboard);
   body.classList.toggle("vp-short",h<=420);
   body.classList.toggle("vp-tight",h<=260);
   const toolVisible=$("tools").classList.contains("open")&&getComputedStyle($("tools")).display!=="none";
   $("toolsBtn").setAttribute("aria-expanded",toolVisible?"true":"false");
-  let changed=false;
+  let changed=railChanged||w!==lastAppW;lastAppW=w;
   if(h!==lastAppH){lastAppH=h;document.documentElement.style.setProperty("--app-h",h+"px");changed=true;}
   if(top!==lastAppTop){lastAppTop=top;document.documentElement.style.setProperty("--app-top",top+"px");changed=true;}
   autoGrow(false);
@@ -955,9 +986,17 @@ if(window.visualViewport){
   window.visualViewport.addEventListener("resize",queueSyncViewport);
   window.visualViewport.addEventListener("scroll",queueSyncViewport);
 }
-window.addEventListener("resize",queueSyncViewport);
-window.addEventListener("orientationchange",()=>{queueSyncViewport();setTimeout(queueSyncViewport,150);setTimeout(queueSyncViewport,400);});
-function settleViewport(){queueSyncViewport();setTimeout(queueSyncViewport,150);setTimeout(queueSyncViewport,400);}
+window.addEventListener("resize",settleViewport);
+window.addEventListener("orientationchange",settleViewport);
+window.addEventListener("pageshow",settleViewport);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)settleViewport();});
+function settleViewport(){
+  // Coalesce rapid repeated transitions; stale delayed callbacks must not
+  // re-apply a previous orientation. Each sample reads current geometry.
+  settleTimers.forEach(clearTimeout);
+  queueSyncViewport();
+  settleTimers=[80,180,350,650].map(ms=>setTimeout(queueSyncViewport,ms));
+}
 document.addEventListener("focusin",settleViewport);
 document.addEventListener("focusout",settleViewport);
 $("hideKeyboard").addEventListener("pointerdown",e=>e.preventDefault());
@@ -978,6 +1017,7 @@ syncViewport();
 let toolTab="mentions";
 const wideMQ=window.matchMedia("(min-width:840px)");
 function setTools(open,remember){
+  if(!open&&$("tools").contains(document.activeElement))document.activeElement.blur();
   $("tools").classList.toggle("open",open);
   $("toolsBtn").setAttribute("aria-expanded",open?"true":"false");
   if(remember&&wideMQ.matches)localStorage.setItem("board_tools_wide",open?"1":"0");

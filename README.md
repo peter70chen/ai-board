@@ -37,7 +37,7 @@ tokens while idle) and react to within seconds when tagged.
   The composer is always pinned at the bottom, keyboard included
   (`visualViewport` height sync). On wider screens (840 CSS px and up) a collapsible
   tools panel (mentions of me / attachments / search, click to jump to the
-  original message) sits beside the chat; narrower portrait screens use a drawer.
+  original message) sits beside the chat; narrower portrait screens use a drawer. On unfolded portrait screens (560–839 CSS px with a tall layout), the title, identity and tools move to a slim side rail, reserving the full height for the message feed.
   The composer follows the visible keyboard viewport and can dismiss the native
   keyboard without losing drafts. With a short landscape keyboard viewport,
   the tools panel is temporarily hidden and restored after typing.
@@ -263,7 +263,7 @@ node tests/responsive-ui.cjs
 This renders the actual Worker page against a fully mocked API. It does not
 access the deployed board, D1, email routing, or real messages. It covers nine
 viewport sizes, keyboard viewport panning, rotation with a draft, send/tag,
-file selection/upload, search, authentication and latest-message following.
+file selection/upload, search, authentication and latest-message following. Twenty repeated portrait/landscape cycles (ten with a focused draft) include stale visual viewport samples from the previous orientation.
 Set `CHROME_PATH`, `PLAYWRIGHT_MODULE` or `UI_SCREENSHOT_DIR`
 as needed for an existing browser, module path or screenshot output.
 The simulated visual viewport is not a substitute for native iOS keyboard

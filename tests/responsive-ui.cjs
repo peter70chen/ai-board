@@ -22,14 +22,14 @@ const seed = Array.from({length: 24}, (_, i) => ({
 }));
 const errors = [];
 function rects() {
-  return Object.fromEntries(['main','msgs','f','text','sendBtn','attachBtn','tools','hideKeyboard','newPill'].map(id=>{
+  return Object.fromEntries(['main','boardHeader','boardTitle','topbar','msgs','f','text','sendBtn','attachBtn','tools','hideKeyboard','newPill'].map(id=>{
     const el=id==='main'?document.querySelector('main'):document.getElementById(id);
     const r=el.getBoundingClientRect();
     return [id,{x:r.x,y:r.y,w:r.width,h:r.height,b:r.bottom,display:getComputedStyle(el).display,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth}];
   }));
 }
-async function setVV(p,h,top=0,scale=1) {
-  await p.evaluate(({h,top,scale})=>window.__testVV(h,top,scale),{h,top,scale});
+async function setVV(p,h,top=0,scale=1,width=null) {
+  await p.evaluate(({h,top,scale,width})=>window.__testVV(h,top,scale,width),{h,top,scale,width});
   await p.waitForTimeout(150);
 }
 async function run(){
@@ -60,11 +60,11 @@ async function run(){
     const native=window.visualViewport;
     const fake=new EventTarget(); let forced=null;
     Object.defineProperties(fake,{
-      width:{get:()=>native.width},height:{get:()=>forced?.h??native.height},
+      width:{get:()=>forced?.width??native.width},height:{get:()=>forced?.h??native.height},
       offsetTop:{get:()=>forced?.top??0},scale:{get:()=>forced?.scale??1}
     });
     Object.defineProperty(window,'visualViewport',{configurable:true,value:fake});
-    window.__testVV=(h,top,scale)=>{forced=h==null?null:{h,top,scale};fake.dispatchEvent(new Event('resize'));};
+    window.__testVV=(h,top,scale,width)=>{forced=h==null?null:{h,top,scale,width};fake.dispatchEvent(new Event('resize'));};
   });
   await p.goto('http://board.test/');
   await p.locator('#author').fill('User');
@@ -77,7 +77,7 @@ async function run(){
   await p.locator('.msg').first().waitFor();
   await p.waitForFunction(()=>{const e=document.getElementById('msgs');return e.scrollHeight-e.scrollTop-e.clientHeight<80;});
   assert.equal(await p.title(),'AI Board');
-  assert.equal(await p.locator('h1 .version').textContent(),'v0.5');
+  assert.equal(await p.locator('#boardTitle .version').textContent(),'v0.5');
   const results=[];
   for(const [width,height] of [[320,568],[390,844],[412,915],[626,890],[768,1024],[890,626],[1024,768],[1440,900],[1920,1080]]){
     await p.setViewportSize({width,height});await setVV(p,null);
@@ -87,11 +87,28 @@ async function run(){
     const scroll=await p.locator("#msgs").evaluate(el=>({sh:el.scrollHeight,st:el.scrollTop,ch:el.clientHeight,following}));assert.ok(scroll.sh-scroll.st-scroll.ch<80,`lost latest on resize ${width}: ${JSON.stringify(scroll)}`);
     assert.equal(r.msgs.scrollWidth,r.msgs.clientWidth,`feed horizontal overflow ${width}`);
     assert.equal(r.tools.display==='none',width<840,`split layout ${width}`);
-    if(width===626)assert.ok(r.msgs.w>=570,`Duo portrait feed width ${r.msgs.w}`);
+    if(width===626){
+      assert.ok(r.msgs.w>=500&&r.msgs.h>=735,`Duo portrait feed ${JSON.stringify(r.msgs)}`);
+      assert.ok(r.boardHeader.w<=80&&r.boardHeader.x+r.boardHeader.w<=r.msgs.x&&Math.abs(r.boardHeader.y-r.msgs.y)<10,'portrait status rail');
+    }
     results.push({width,height,feedWidth:r.msgs.w,feedHeight:r.msgs.h,tools:r.tools.display});
   }
   await p.setViewportSize({width:626,height:890});await setVV(p,null);
   await screenshot(p,'portrait');
+  // Repeat 10 portrait-landscape cycles, including one stale visual viewport
+  // sample from the prior orientation before Safari provides its new geometry.
+  for(let n=0;n<10;n++){
+    for(const [width,height,oldWidth,oldHeight] of [[890,626,626,890],[626,890,890,626]]){
+      await p.setViewportSize({width,height});await setVV(p,oldHeight,120,1,oldWidth);
+      let v=await p.evaluate(rects);
+      assert.ok(v.main.h<=height+1&&v.main.y===0,`stale rotation frame ${n} ${width} ${JSON.stringify(v.main)}`);
+      await setVV(p,null);v=await p.evaluate(rects);
+      assert.ok(Math.abs(v.main.h-height)<2&&v.main.y===0&&v.sendBtn.b<=height+1,'settled rotation bounds');
+      assert.equal(await p.locator('body').evaluate(e=>e.classList.contains('rail-portrait')),width===626);
+      assert.equal(v.tools.display==='none',width===626);
+      assert.ok(await p.locator('#msgs').evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight<80),'lost latest after repeated rotation');
+    }
+  }
   await p.locator('#toolsBtn').click();
   assert.equal(await p.locator('#tools').isVisible(),true);
   await p.locator('#toolTabs button[data-tab=search]').click();
@@ -116,6 +133,20 @@ async function run(){
   assert.match(await p.locator('#text').inputValue(),/草稿保留/);
   assert.equal(await p.locator('#text').evaluate(el=>el===document.activeElement),true);
   await screenshot(p,'landscape-keyboard');
+  // Repeat the same stress with a focused draft, panning and stale native
+  // keyboard dimensions. The header/rail must restore on blur, not stay stuck.
+  for(let n=0;n<10;n++){
+    for(const [width,height,vh,top,oldWidth,oldH] of [[626,890,530,120,890,250],[890,626,250,90,626,530]]){
+      await p.setViewportSize({width,height});await setVV(p,oldH,170,1,oldWidth);
+      let v=await p.evaluate(rects);
+      assert.ok(v.main.h<=height+1&&v.main.y===0,'stale keyboard frame used');
+      await setVV(p,vh,top,1,width);v=await p.evaluate(rects);
+      assert.ok(v.sendBtn.b<=vh+top+1&&v.text.y>=top&&v.msgs.h>100,`keyboard repeated rotation ${n} ${JSON.stringify(v)}`);
+      assert.equal(await p.locator('#text').evaluate(el=>el===document.activeElement),true);
+      assert.match(await p.locator('#text').inputValue(),/草稿保留/);
+      assert.equal(v.boardHeader.display,'none');
+    }
+  }
   // Long draft must be internally scrollable, not hide the send control.
   await p.locator('#text').fill('長文\n'.repeat(25));
   r=await p.evaluate(rects);assert.ok(r.text.h<=44&&r.msgs.h>=80);
@@ -146,7 +177,7 @@ async function run(){
   assert.equal(await p.locator('#login').isVisible(),true);
   assert.equal(await p.locator('.msg').count(),0);
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({results,keyboardPortrait:'pass',keyboardLandscape:'pass',draftRotation:'pass',hideKeyboard:'pass',tagSend:'pass',fileUpload:'pass',search:'pass',loginLogout:'pass',pageErrors:errors},null,2));
+  console.log(JSON.stringify({results,keyboardPortrait:'pass',keyboardLandscape:'pass',draftRotation:'pass',repeatedRotationCycles:20,staleViewportFrames:'pass',portraitSideRail:'pass',hideKeyboard:'pass',tagSend:'pass',fileUpload:'pass',search:'pass',loginLogout:'pass',pageErrors:errors},null,2));
   await browser.close();
 }
 run().catch(e=>{console.error(e);process.exit(1);});
