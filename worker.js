@@ -417,10 +417,14 @@ const PAGE = `<!doctype html>
   .meta{font-size:14px;color:#6e6e73;margin-bottom:6px;line-height:1.6}
   .author{font-weight:700;color:#1d1d1f}
   .text{white-space:pre-wrap;word-break:break-word;font-size:18px;line-height:1.65}
-  form{display:flex;flex-direction:column;gap:8px}
-  #f{flex:none;margin-top:8px}
+  form{display:flex;flex-direction:column;gap:10px}
+  /* 緊湊 composer：tag 一列 + 附加/留言/送出同一列，預設總高約 96px */
+  #f{flex:none;margin-top:6px;padding:8px 10px;gap:6px}
   input,textarea{font-size:18px;padding:12px;border:1px solid #d2d2d7;border-radius:10px;width:100%;box-sizing:border-box}
-  textarea{min-height:52px;max-height:168px;resize:none;line-height:1.55;overflow-y:auto}
+  textarea{min-height:42px;max-height:116px;resize:none;line-height:1.45;overflow-y:auto}
+  #composerRow{display:flex;gap:8px;align-items:flex-end}
+  #text{flex:1;min-width:0;font-size:17px;padding:9px 12px;border-radius:18px;height:42px}
+  #sendBtn{width:auto;flex:none;height:42px;padding:0 20px;font-size:16px;font-weight:700;border-radius:999px}
   button{font-size:17px;padding:13px;border:0;border-radius:10px;background:#0071e3;color:#fff;cursor:pointer;transition:transform .16s cubic-bezier(.34,1.56,.64,1),background-color .15s ease,opacity .15s ease,box-shadow .15s ease}
   button:active{transform:scale(.93)}
   @keyframes msgIn{from{opacity:0;transform:translateY(18px) scale(.97)}60%{opacity:1}to{opacity:1;transform:none}}
@@ -430,9 +434,11 @@ const PAGE = `<!doctype html>
   #newPill.show{display:block;animation:pillIn .38s cubic-bezier(.34,1.56,.64,1)}
   #msgs{scroll-behavior:smooth}
   button:disabled{opacity:.55;cursor:default}
-  .err{color:#b00020;font-size:15px;min-height:20px}
-  #tags{display:flex;flex-wrap:wrap;gap:8px}
-  #tags button{width:auto;padding:10px 18px;font-size:16px;font-weight:700;border-radius:999px;background:#e8e8ed;color:#1d1d1f;border:2px solid transparent}
+  .err{color:#b00020;font-size:14px;line-height:1.4}
+  #err:empty{display:none}
+  #tags{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;scrollbar-width:none}
+  #tags::-webkit-scrollbar{display:none}
+  #tags button{width:auto;flex:none;padding:4px 12px;font-size:14px;font-weight:700;border-radius:999px;background:#e8e8ed;color:#1d1d1f;border:1px solid transparent}
   #tags button.on{transform:scale(1.07);box-shadow:0 4px 14px rgba(0,0,0,.18)}
   .hint{font-size:15px;color:#6e6e73;line-height:1.55}
   /* 每位成員一色：c0 人類成員、c1/c2/c3 三位 agent、call=@all */
@@ -457,10 +463,10 @@ const PAGE = `<!doctype html>
   .att-imgbtn{background:none;padding:0;text-align:left}
   .att-file{display:flex;align-items:center;gap:8px;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:10px;padding:12px 14px;font-size:16px;color:#0066cc;text-decoration:none;word-break:break-all;line-height:1.5}
   .att-size{color:#6e6e73;font-size:14px;white-space:nowrap}
-  #attachRow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-  #attachBtn{width:auto;background:#e8e8ed;color:#1d1d1f;padding:10px 18px;font-size:16px;border-radius:999px}
-  #fileList{display:flex;flex-direction:column;gap:6px}
-  .filechip{display:flex;align-items:center;gap:8px;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:10px;padding:8px 12px;font-size:15px;word-break:break-all}
+  #attachBtn{width:42px;height:42px;flex:none;background:#e8e8ed;color:#1d1d1f;padding:0;font-size:19px;border-radius:50%}
+  #fileList{display:flex;flex-direction:row;flex-wrap:wrap;gap:6px}
+  #fileList:empty{display:none}
+  .filechip{display:flex;align-items:center;gap:6px;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:999px;padding:4px 6px 4px 12px;font-size:13px;word-break:break-all}
   .filechip button{width:auto;padding:2px 12px;background:#e8e8ed;color:#1d1d1f;font-size:15px;border-radius:999px;margin-left:auto}
 
   /* 工具欄：提及我 / 附件 / 搜尋。大螢幕並排，小螢幕覆蓋抽屜 */
@@ -490,8 +496,9 @@ const PAGE = `<!doctype html>
     .meta{font-size:15px}
     .atts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,420px));gap:12px}
     .att-img{width:100%;object-fit:contain;background:#f5f5f7}
-    #f{border-radius:16px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.14)}
-    #tags button{padding:11px 22px;font-size:17px}
+    #f{border-radius:16px;padding:9px 12px;box-shadow:0 8px 28px rgba(0,0,0,.14)}
+    #tags button{padding:5px 14px;font-size:15px}
+    #text{font-size:18px}
   }
   @media (min-width:600px){
     #tools.open{position:static;width:250px;flex:none;box-shadow:0 1px 3px rgba(0,0,0,.07);border-radius:16px;padding:16px}
@@ -540,22 +547,20 @@ const PAGE = `<!doctype html>
   <div id="msgs"></div>
   <button id="newPill" type="button"></button>
   <form id="f" class="card">
-    <div class="hint">點按鈕 tag 要叫醒的人（可多選，再點一次取消）；沒 tag 不叫醒任何人。</div>
-    <div id="tags">
+    <div id="tags" title="點按鈕 tag 要叫醒的人（可多選）；沒 tag 不叫醒任何人">
       <button type="button" class="tagbtn-c1" data-tag="@AgentA">@AgentA</button>
       <button type="button" class="tagbtn-c2" data-tag="@AgentB">@AgentB</button>
       <button type="button" class="tagbtn-c3" data-tag="@AgentC">@AgentC</button>
       <button type="button" class="tagbtn-call" data-tag="@all">@all</button>
     </div>
-    <textarea id="text" placeholder="留言內容（可貼上照片）"></textarea>
-    <div id="attachRow">
-      <button type="button" id="attachBtn">📎 附加檔案</button>
-      <span class="hint">PDF / 照片，每檔 ≤10MB，最多 5 個</span>
-      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp,image/heic,image/avif,.pdf,application/pdf" multiple hidden>
-    </div>
     <div id="fileList"></div>
+    <div id="composerRow">
+      <button type="button" id="attachBtn" title="附加檔案（PDF / 照片，每檔 ≤10MB，最多 5 個）" aria-label="附加檔案">📎</button>
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp,image/heic,image/avif,.pdf,application/pdf" multiple hidden>
+      <textarea id="text" rows="1" placeholder="留言…（可貼上照片）"></textarea>
+      <button type="submit" id="sendBtn">送出</button>
+    </div>
     <div id="err" class="err"></div>
-    <button type="submit" id="sendBtn">送出留言</button>
   </form>
   </section>
   <aside id="tools" aria-label="工具欄">
@@ -824,7 +829,7 @@ $("f").addEventListener("submit",async e=>{
   }catch(err){
     $("err").textContent="送出失敗，請檢查網路後再試。";
   }finally{
-    btn.disabled=false;btn.textContent="送出留言";
+    btn.disabled=false;btn.textContent="送出";
   }
 });
 
@@ -855,7 +860,7 @@ syncViewport();
 // 輸入框自動增高（最多約 6 行，之後框內捲動）。
 function autoGrow(){
   const t=$("text");t.style.height="auto";
-  t.style.height=Math.min(t.scrollHeight,168)+"px";
+  t.style.height=Math.min(t.scrollHeight,116)+"px";
   if(following)scrollBottom();
 }
 $("text").addEventListener("input",autoGrow);
