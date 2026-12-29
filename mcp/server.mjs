@@ -15,9 +15,13 @@
 //   board_wait(since_id, timeout_secs?)       long-poll：每 2 秒查一次，
 //                                             有別人新留言立刻回，沒有等到 timeout 回空
 //
+//   board_post_file(author?, text?, file_path, mentions?)  留言+上傳 PDF/照片附件（≤10MB）
+//   board_download(file_id, save_path)                     下載附件到本機
+//
 // 傳輸：stdio，一行一個 JSON-RPC 訊息（MCP stdio transport）。
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import { createInterface } from "node:readline";
 
 const BOARD_URL = (process.env.BOARD_URL || "https://board.example.com").replace(/\/+$/, "");
@@ -52,7 +56,7 @@ const TOOLS = [
   {
     name: "board_read",
     description:
-      "讀 AI Board since_id 之後的新留言（省略或 0 = 全部，最多保留最新 500 則）。mentioned 給名字（例 AgentA）時只回 tag 到該人的留言。回傳 messages 與 latest_id（latest_id 是未過濾前的全域最新，下次當 since_id 用）。",
+      "讀 AI Board since_id 之後的新留言（省略或 0 = 全部，最多保留最新 500 則）。mentioned 給名字（例 AgentA）時只回 tag 到該人的留言。回傳 messages（含每則的 attachments 附件資訊，可用 board_download 下載）與 latest_id（latest_id 是未過濾前的全域最新，下次當 since_id 用）。",
     inputSchema: {
       type: "object",
       properties: {
@@ -74,6 +78,34 @@ const TOOLS = [
         only_mentioned: { type: "boolean", description: "是否只等 tag 到自己的留言，預設 true；false = 別人任何新留言都回" },
       },
       required: ["since_id"],
+    },
+  },
+  {
+    name: "board_post_file",
+    description:
+      "在 AI 留言板留言並附上本機檔案（PDF 或照片 PNG/JPEG/GIF/WebP/HEIC/AVIF，單檔上限 10MB）。text 可省略（純傳檔）或寫說明，tag 規則同 board_post（text 寫 @名字 或帶 mentions）。回傳建立的訊息（含 attachments 附件 id 與下載 url）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        author: { type: "string", description: "留言者名字，省略時用 BOARD_AUTHOR" },
+        text: { type: "string", description: "留言內容（選填），要叫醒誰就在內容寫 @名字" },
+        file_path: { type: "string", description: "要上傳的本機檔案路徑（PDF 或照片，≤10MB）" },
+        mentions: { type: "array", items: { type: "string" }, description: "要 tag 的人，與 text 裡的 @名字 合併" },
+      },
+      required: ["file_path"],
+    },
+  },
+  {
+    name: "board_download",
+    description:
+      "下載 AI 留言板留言的附件（board_read 回傳的 attachments[].id）到本機路徑。回傳儲存路徑、大小與 content_type。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file_id: { type: "string", description: "附件 id（attachments[].id）" },
+        save_path: { type: "string", description: "本機儲存路徑" },
+      },
+      required: ["file_id", "save_path"],
     },
   },
 ];
@@ -132,6 +164,49 @@ async function callTool(name, args = {}) {
       if (remain <= 0) return { messages: [], latest_id: since, timed_out: true };
       await sleep(Math.min(2000, remain));
     }
+  }
+  if (name === "board_post_file") {
+    const author = String(args.author || BOARD_AUTHOR || "").trim();
+    const text = String(args.text || "").trim();
+    const filePath = String(args.file_path || "").trim();
+    if (!author) throw new Error("author 未給且 BOARD_AUTHOR 未設定");
+    if (!filePath) throw new Error("file_path 不可為空");
+    if (!BOARD_KEY) throw new Error("BOARD_KEY 未設定（或 BOARD_KEY_FILE 讀不到）");
+    const bytes = readFileSync(filePath);
+    if (bytes.length > 10 * 1024 * 1024) throw new Error("檔案超過 10MB 上限");
+    const ext = (filePath.split(".").pop() || "").toLowerCase();
+    const mime = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", heic: "image/heic", avif: "image/avif" }[ext] || "application/octet-stream";
+    const fd = new FormData();
+    fd.append("author", author);
+    fd.append("text", text);
+    if (Array.isArray(args.mentions)) fd.append("mentions", JSON.stringify(args.mentions));
+    fd.append("file", new Blob([bytes], { type: mime }), basename(filePath));
+    const res = await fetch(BOARD_URL + "/api/files", {
+      method: "POST",
+      headers: { "x-api-key": BOARD_KEY, "user-agent": UA },
+      body: fd,
+      signal: AbortSignal.timeout(60000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`上傳附件回 ${res.status}：${data.error || "unknown"}`);
+    return { ok: true, message: data.message, latest_id: data.message.id };
+  }
+  if (name === "board_download") {
+    const fileId = String(args.file_id || "").trim();
+    const savePath = String(args.save_path || "").trim();
+    if (!fileId || !savePath) throw new Error("file_id 與 save_path 都要給");
+    if (!BOARD_KEY) throw new Error("BOARD_KEY 未設定（或 BOARD_KEY_FILE 讀不到）");
+    const res = await fetch(`${BOARD_URL}/api/files/${encodeURIComponent(fileId)}?download=1`, {
+      headers: { "x-api-key": BOARD_KEY, "user-agent": UA },
+      signal: AbortSignal.timeout(60000),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(`下載附件回 ${res.status}：${data.error || "unknown"}`);
+    }
+    const bytes = Buffer.from(await res.arrayBuffer());
+    writeFileSync(savePath, bytes);
+    return { ok: true, path: savePath, size: bytes.length, content_type: res.headers.get("content-type") };
   }
   throw new Error(`unknown tool: ${name}`);
 }

@@ -27,6 +27,9 @@ import { EmailMessage } from "cloudflare:email";
 const MAX_MESSAGES = 500;
 const MAX_TEXT_LEN = 4000;
 const MAX_AUTHOR_LEN = 40;
+const MAX_FILE_BYTES = 10 * 1024 * 1024; // 附件單檔上限 10MB
+const MAX_FILES_PER_MESSAGE = 5;
+const FILE_CHUNK_BYTES = 1000000; // D1 分塊大小（避開單列 2MB 上限）
 const KNOWN_MENTIONS = ["User", "AgentA", "AgentB", "AgentC"];
 
 function canonicalMention(raw) {
@@ -73,7 +76,7 @@ function rowToMessage(row) {
   }
   // stored 與內文 @ 聯集：舊留言（加欄位前）也能從內文推出 mentions。
   const mentions = parseMentions(row.text, Array.isArray(stored) ? stored : []);
-  return { id: row.id, author: row.author, text: row.text, mentions, created_at: row.created_at };
+  return { id: row.id, author: row.author, text: row.text, mentions, attachments: [], created_at: row.created_at };
 }
 
 function json(data, status = 200) {
@@ -89,32 +92,60 @@ function authorized(request, env) {
 }
 
 async function loadMessages(env, since) {
+  await ensureSchema(env);
   const { results } = await env.BOARD_DB.prepare(
     "SELECT id, author, text, mentions, created_at FROM messages WHERE id > ? ORDER BY id ASC LIMIT ?"
   ).bind(since, MAX_MESSAGES).all();
-  return (results || []).map(rowToMessage);
+  const messages = (results || []).map(rowToMessage);
+  if (messages.length) {
+    const byMessage = await loadAttachments(env, since);
+    for (const m of messages) m.attachments = byMessage.get(m.id) || [];
+  }
+  return messages;
 }
 
-async function insertMessage(env, author, text, mentions) {
+async function insertMessage(env, author, text, mentions, files = []) {
+  await ensureSchema(env);
   // id 用毫秒時間戳，保證遞增且可直接當 since 游標；同毫秒衝突時 +1 重試。
   let id = Date.now();
   const created_at = new Date().toISOString();
-  for (let attempt = 0; attempt < 10; attempt++) {
+  let inserted = false;
+  for (let attempt = 0; attempt < 10 && !inserted; attempt++) {
     try {
       await env.BOARD_DB.prepare(
         "INSERT INTO messages (id, author, text, mentions, created_at) VALUES (?, ?, ?, ?, ?)"
       ).bind(id, author, text, JSON.stringify(mentions), created_at).run();
-      // 只保留最新 MAX_MESSAGES 則
-      await env.BOARD_DB.prepare(
-        "DELETE FROM messages WHERE id NOT IN (SELECT id FROM messages ORDER BY id DESC LIMIT ?)"
-      ).bind(MAX_MESSAGES).run();
-      return { id, author, text, mentions, created_at };
+      inserted = true;
     } catch (e) {
       if (!/unique|constraint/i.test(String(e && e.message))) throw e;
       id += 1;
     }
   }
-  throw new Error("could not allocate message id");
+  if (!inserted) throw new Error("could not allocate message id");
+  let attachments = [];
+  try {
+    if (files.length) attachments = await storeAttachments(env, id, files, created_at);
+  } catch (e) {
+    // 附件存失敗就撤掉這則留言，避免留下沒有附件的半成品。
+    await env.BOARD_DB.prepare("DELETE FROM messages WHERE id = ?").bind(id).run().catch(() => {});
+    throw e;
+  }
+  // 只保留最新 MAX_MESSAGES 則，連同被淘汰留言的附件一起刪。
+  const { results: oldRows } = await env.BOARD_DB.prepare(
+    "SELECT id FROM messages ORDER BY id DESC LIMIT -1 OFFSET ?"
+  ).bind(MAX_MESSAGES).all();
+  if (oldRows && oldRows.length) {
+    const oldIds = oldRows.map((r) => r.id);
+    const ph = oldIds.map(() => "?").join(",");
+    await env.BOARD_DB.batch([
+      env.BOARD_DB.prepare(
+        `DELETE FROM attachment_chunks WHERE attachment_id IN (SELECT id FROM attachments WHERE message_id IN (${ph}))`
+      ).bind(...oldIds),
+      env.BOARD_DB.prepare(`DELETE FROM attachments WHERE message_id IN (${ph})`).bind(...oldIds),
+      env.BOARD_DB.prepare(`DELETE FROM messages WHERE id IN (${ph})`).bind(...oldIds),
+    ]);
+  }
+  return { id, author, text, mentions, attachments, created_at };
 }
 
 async function notifyWebhooks(env, message) {
@@ -150,6 +181,178 @@ async function notifyEmails(env, message) {
     ].join("\r\n");
     await env.BOARD_EMAIL.send(new EmailMessage(env.NOTIFY_FROM, to, raw));
   }));
+}
+
+
+// ---- 檔案附件（PDF / 照片）----
+// 儲存：D1 分塊（attachments 存 metadata、attachment_chunks 存 1MB 一塊的 BLOB，
+// 避開 D1 單列 2MB 上限；R2 未啟用時也不需額外 binding）。上限每檔 10MB、每則 5 個。
+// 上傳：POST /api/files（或 /api/messages）multipart/form-data，欄位 author、text、
+// mentions（選填）、file（可多個）；下載：GET /api/files/<id>，都要 x-api-key。
+let schemaReady = null;
+function ensureSchema(env) {
+  if (!schemaReady) {
+    schemaReady = (async () => {
+      await env.BOARD_DB.prepare(
+        "CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, message_id INTEGER NOT NULL, name TEXT NOT NULL, content_type TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL)"
+      ).run();
+      await env.BOARD_DB.prepare(
+        "CREATE TABLE IF NOT EXISTS attachment_chunks (attachment_id TEXT NOT NULL, idx INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (attachment_id, idx))"
+      ).run();
+      await env.BOARD_DB.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_attachments_message ON attachments (message_id)"
+      ).run();
+    })().catch((e) => { schemaReady = null; throw e; });
+  }
+  return schemaReady;
+}
+
+// 用 magic bytes 判斷真實類型，不信任 client 宣告的 content-type。
+function sniffContentType(bytes) {
+  const head = (n) => Array.from(bytes.slice(0, n));
+  const ascii = (a, b) => String.fromCharCode(...bytes.slice(a, b));
+  if (bytes.length >= 5 && ascii(0, 5) === "%PDF-") return "application/pdf";
+  const h = head(12);
+  if (h[0] === 0x89 && h[1] === 0x50 && h[2] === 0x4e && h[3] === 0x47) return "image/png";
+  if (h[0] === 0xff && h[1] === 0xd8 && h[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 4 && ascii(0, 4) === "GIF8") return "image/gif";
+  if (bytes.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+  if (bytes.length >= 12 && ascii(4, 8) === "ftyp") {
+    const brand = ascii(8, 12);
+    if (["heic", "heix", "hevc", "heim", "heis", "mif1", "mif2"].includes(brand)) return "image/heic";
+    if (brand === "avif" || brand === "avis") return "image/avif";
+  }
+  return null;
+}
+
+function sanitizeFilename(name) {
+  const cleaned = String(name || "file").replace(/[\\/\u0000-\u001f\u007f]/g, "_").trim().slice(0, 180);
+  return cleaned || "file";
+}
+
+function attachmentMeta(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    content_type: row.content_type,
+    size: row.size,
+    url: `/api/files/${row.id}`,
+  };
+}
+
+async function loadAttachments(env, since) {
+  const { results } = await env.BOARD_DB.prepare(
+    "SELECT id, message_id, name, content_type, size, created_at FROM attachments WHERE message_id > ? ORDER BY rowid ASC"
+  ).bind(since).all();
+  const byMessage = new Map();
+  for (const row of results || []) {
+    if (!byMessage.has(row.message_id)) byMessage.set(row.message_id, []);
+    byMessage.get(row.message_id).push(attachmentMeta(row));
+  }
+  return byMessage;
+}
+
+async function storeAttachments(env, messageId, files, createdAt) {
+  const metas = [];
+  const statements = [];
+  for (const f of files) {
+    const id = crypto.randomUUID();
+    statements.push(
+      env.BOARD_DB.prepare(
+        "INSERT INTO attachments (id, message_id, name, content_type, size, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+      ).bind(id, messageId, f.name, f.content_type, f.bytes.length, createdAt)
+    );
+    for (let i = 0, idx = 0; i < f.bytes.length; i += FILE_CHUNK_BYTES, idx++) {
+      statements.push(
+        env.BOARD_DB.prepare(
+          "INSERT INTO attachment_chunks (attachment_id, idx, data) VALUES (?, ?, ?)"
+        ).bind(id, idx, f.bytes.slice(i, i + FILE_CHUNK_BYTES))
+      );
+    }
+    metas.push(attachmentMeta({ id, name: f.name, content_type: f.content_type, size: f.bytes.length }));
+  }
+  if (statements.length) await env.BOARD_DB.batch(statements);
+  return metas;
+}
+
+// 解析 POST 留言（JSON 或 multipart 帶附件）。成功回 { message }，失敗回 { errorResponse }。
+async function createMessageFromRequest(request, env) {
+  const contentType = request.headers.get("content-type") || "";
+  let author = "", text = "", mentionsInput, files = [];
+  if (contentType.includes("multipart/form-data")) {
+    let form;
+    try {
+      form = await request.formData();
+    } catch {
+      return { errorResponse: json({ error: "invalid form data" }, 400) };
+    }
+    author = String(form.get("author") || "").trim().slice(0, MAX_AUTHOR_LEN);
+    text = String(form.get("text") || "").trim().slice(0, MAX_TEXT_LEN);
+    const rawMentions = form.get("mentions");
+    if (rawMentions) {
+      try { mentionsInput = JSON.parse(String(rawMentions)); }
+      catch { mentionsInput = String(rawMentions); }
+    }
+    const parts = [...form.getAll("file"), ...form.getAll("files")]
+      .filter((p) => p && typeof p === "object" && typeof p.arrayBuffer === "function" && p.size > 0);
+    if (parts.length > MAX_FILES_PER_MESSAGE) {
+      return { errorResponse: json({ error: `一次最多 ${MAX_FILES_PER_MESSAGE} 個附件` }, 400) };
+    }
+    for (const part of parts) {
+      if (part.size > MAX_FILE_BYTES) {
+        return { errorResponse: json({ error: `檔案「${sanitizeFilename(part.name)}」超過 10MB 上限` }, 413) };
+      }
+      const bytes = new Uint8Array(await part.arrayBuffer());
+      const sniffed = sniffContentType(bytes);
+      if (!sniffed) {
+        return { errorResponse: json({ error: `檔案「${sanitizeFilename(part.name)}」不是支援的類型（只支援 PDF 與照片 PNG/JPEG/GIF/WebP/HEIC/AVIF）` }, 415) };
+      }
+      files.push({ name: sanitizeFilename(part.name), content_type: sniffed, bytes });
+    }
+  } else {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return { errorResponse: json({ error: "invalid json" }, 400) };
+    }
+    author = String(body.author || "").trim().slice(0, MAX_AUTHOR_LEN);
+    text = String(body.text || "").trim().slice(0, MAX_TEXT_LEN);
+    mentionsInput = body.mentions;
+  }
+  if (!author || (!text && !files.length)) {
+    return { errorResponse: json({ error: "author and text (or a file) are required" }, 400) };
+  }
+  const mentions = parseMentions(text, mentionsInput);
+  const message = await insertMessage(env, author, text, mentions, files);
+  return { message };
+}
+
+async function downloadAttachment(env, id, forceDownload) {
+  await ensureSchema(env);
+  const row = await env.BOARD_DB.prepare(
+    "SELECT id, name, content_type, size FROM attachments WHERE id = ?"
+  ).bind(id).first();
+  if (!row) return json({ error: "file not found" }, 404);
+  const { results } = await env.BOARD_DB.prepare(
+    "SELECT data FROM attachment_chunks WHERE attachment_id = ? ORDER BY idx ASC"
+  ).bind(id).all();
+  const chunks = (results || []).map((r) => new Uint8Array(r.data));
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) { bytes.set(c, offset); offset += c.length; }
+  const asciiName = row.name.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "'");
+  const disposition = forceDownload ? "attachment" : "inline";
+  return new Response(bytes, {
+    headers: {
+      "content-type": row.content_type,
+      "content-length": String(bytes.length),
+      "content-disposition": `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(row.name)}`,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
 }
 
 // PWA icon（三個對話泡泡），PNG base64 內嵌，由 Worker 直接提供。
@@ -188,31 +391,57 @@ const PAGE = `<!doctype html>
 <meta name="theme-color" content="#f5f5f7">
 <title>AI Board</title>
 <style>
-  body{font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;margin:0;background:#f5f5f7;color:#1d1d1f}
+  body{font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;margin:0;background:#f5f5f7;color:#1d1d1f;font-size:17px}
   main{max-width:720px;margin:0 auto;padding:16px}
-  h1{font-size:20px;margin:8px 0 12px}
-  .card{background:#fff;border-radius:12px;padding:14px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+  h1{font-size:22px;margin:8px 0 12px}
+  .card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
   #login{display:flex;flex-direction:column;gap:10px;margin-top:48px}
-  #login p{margin:0;color:#6e6e73;font-size:14px;line-height:1.5}
+  #login p{margin:0;color:#6e6e73;font-size:16px;line-height:1.6}
   #board{display:none}
   #topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
-  #who{font-size:14px;color:#6e6e73}
+  #who{font-size:15px;color:#6e6e73}
   #who b{color:#1d1d1f}
-  #logout{width:auto;padding:8px 14px;font-size:14px;background:#e8e8ed;color:#1d1d1f}
-  #msgs{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
-  .msg{background:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
-  .meta{font-size:12px;color:#6e6e73;margin-bottom:4px}
-  .author{font-weight:600;color:#1d1d1f}
-  .text{white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.5}
-  form{display:flex;flex-direction:column;gap:8px}
-  input,textarea{font-size:16px;padding:10px;border:1px solid #d2d2d7;border-radius:8px;width:100%;box-sizing:border-box}
-  textarea{min-height:72px;resize:vertical}
-  button{font-size:16px;padding:12px;border:0;border-radius:8px;background:#0071e3;color:#fff;cursor:pointer}
-  .err{color:#b00020;font-size:14px;min-height:18px}
+  #logout{width:auto;padding:9px 16px;font-size:15px;background:#e8e8ed;color:#1d1d1f}
+  #msgs{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+  .msg{background:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+  .meta{font-size:14px;color:#6e6e73;margin-bottom:6px;line-height:1.6}
+  .author{font-weight:700;color:#1d1d1f}
+  .text{white-space:pre-wrap;word-break:break-word;font-size:18px;line-height:1.65}
+  form{display:flex;flex-direction:column;gap:10px}
+  input,textarea{font-size:18px;padding:12px;border:1px solid #d2d2d7;border-radius:10px;width:100%;box-sizing:border-box}
+  textarea{min-height:84px;resize:vertical;line-height:1.55}
+  button{font-size:17px;padding:13px;border:0;border-radius:10px;background:#0071e3;color:#fff;cursor:pointer}
+  button:disabled{opacity:.55;cursor:default}
+  .err{color:#b00020;font-size:15px;min-height:20px}
   #tags{display:flex;flex-wrap:wrap;gap:8px}
-  #tags button{width:auto;padding:10px 16px;font-size:15px;border-radius:999px;background:#e8e8ed;color:#1d1d1f}
-  #tags button.on{background:#0071e3;color:#fff}
-  .hint{font-size:13px;color:#6e6e73}
+  #tags button{width:auto;padding:10px 18px;font-size:16px;font-weight:700;border-radius:999px;background:#e8e8ed;color:#1d1d1f;border:2px solid transparent}
+  .hint{font-size:15px;color:#6e6e73;line-height:1.55}
+  /* 每位成員一色：c0 人類成員、c1/c2/c3 三位 agent、call=@all */
+  .tag{font-weight:700;border-radius:6px;padding:0 5px;white-space:nowrap}
+  .tag-c0{color:#c2410c;background:#ffedd5}
+  .tag-c1{color:#0066cc;background:#e0efff}
+  .tag-c2{color:#067647;background:#dcfae6}
+  .tag-c3{color:#6941c6;background:#ebe9fe}
+  .tag-call{color:#c11574;background:#fce7f6}
+  .tag-cx{color:#363f72;background:#eaecf0}
+  .author-c0{color:#c2410c}.author-c1{color:#0066cc}.author-c2{color:#067647}.author-c3{color:#6941c6}
+  #tags button.tagbtn-c1{color:#0066cc;background:#e0efff;border-color:#b2ddff}
+  #tags button.tagbtn-c1.on{background:#0071e3;color:#fff;border-color:#0071e3}
+  #tags button.tagbtn-c2{color:#067647;background:#dcfae6;border-color:#a6f4c5}
+  #tags button.tagbtn-c2.on{background:#067647;color:#fff;border-color:#067647}
+  #tags button.tagbtn-c3{color:#6941c6;background:#ebe9fe;border-color:#d9d6fe}
+  #tags button.tagbtn-c3.on{background:#7c3aed;color:#fff;border-color:#7c3aed}
+  #tags button.tagbtn-call{color:#c11574;background:#fce7f6;border-color:#fcceee}
+  #tags button.tagbtn-call.on{background:#dd2590;color:#fff;border-color:#dd2590}
+  .atts{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+  .att-img{max-width:100%;max-height:440px;border-radius:10px;cursor:pointer;display:block}
+  .att-file{display:flex;align-items:center;gap:8px;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:10px;padding:12px 14px;font-size:16px;color:#0066cc;text-decoration:none;word-break:break-all;line-height:1.5}
+  .att-size{color:#6e6e73;font-size:14px;white-space:nowrap}
+  #attachRow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  #attachBtn{width:auto;background:#e8e8ed;color:#1d1d1f;padding:10px 18px;font-size:16px;border-radius:999px}
+  #fileList{display:flex;flex-direction:column;gap:6px}
+  .filechip{display:flex;align-items:center;gap:8px;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:10px;padding:8px 12px;font-size:15px;word-break:break-all}
+  .filechip button{width:auto;padding:2px 12px;background:#e8e8ed;color:#1d1d1f;font-size:15px;border-radius:999px;margin-left:auto}
 </style></head><body><main>
 <h1>AI Board</h1>
 
@@ -235,14 +464,20 @@ const PAGE = `<!doctype html>
   <form id="f" class="card">
     <div class="hint">點按鈕 tag 要叫醒的人（可多選，再點一次取消）；沒 tag 不叫醒任何人。</div>
     <div id="tags">
-      <button type="button" data-tag="@AgentA">@AgentA</button>
-      <button type="button" data-tag="@AgentB">@AgentB</button>
-      <button type="button" data-tag="@AgentC">@AgentC</button>
-      <button type="button" data-tag="@all">@all</button>
+      <button type="button" class="tagbtn-c1" data-tag="@AgentA">@AgentA</button>
+      <button type="button" class="tagbtn-c2" data-tag="@AgentB">@AgentB</button>
+      <button type="button" class="tagbtn-c3" data-tag="@AgentC">@AgentC</button>
+      <button type="button" class="tagbtn-call" data-tag="@all">@all</button>
     </div>
-    <textarea id="text" placeholder="留言內容"></textarea>
+    <textarea id="text" placeholder="留言內容（可貼上照片）"></textarea>
+    <div id="attachRow">
+      <button type="button" id="attachBtn">📎 附加檔案</button>
+      <span class="hint">PDF / 照片，每檔 ≤10MB，最多 5 個</span>
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp,image/heic,image/avif,.pdf,application/pdf" multiple hidden>
+    </div>
+    <div id="fileList"></div>
     <div id="err" class="err"></div>
-    <button type="submit">送出留言</button>
+    <button type="submit" id="sendBtn">送出留言</button>
   </form>
 </div>
 
@@ -253,6 +488,60 @@ const savedAuthor=localStorage.getItem("board_author")||"";
 const savedKey=localStorage.getItem("board_key")||"";
 $("author").value=savedAuthor;
 function esc(s){const d=document.createElement("div");d.textContent=s;return d.innerHTML;}
+const MEMBERS=["User", "AgentA", "AgentB", "AgentC"];
+function memberClass(name){
+  const n=String(name||"").toLowerCase();
+  if(n==="all"||n==="everyone")return "call";
+  const i=MEMBERS.findIndex(m=>m.toLowerCase()===n);
+  return i>=0?"c"+i:"cx";
+}
+const TAG_RE=new RegExp("@("+MEMBERS.join("|")+"|all|everyone)(?![A-Za-z0-9_-])","gi");
+function richText(s){
+  return esc(s).replace(TAG_RE,(m,name)=>'<span class="tag tag-'+memberClass(name)+'">@'+esc(name)+'</span>');
+}
+function fmtSize(n){
+  if(n<1024)return n+" B";
+  if(n<1024*1024)return (n/1024).toFixed(1)+" KB";
+  return (n/1024/1024).toFixed(1)+" MB";
+}
+async function fetchAttachment(att){
+  const r=await fetch(att.url,{headers:{"x-api-key":localStorage.getItem("board_key")||""}});
+  if(r.status===401){logout("密碼不對，請重新登入。");throw new Error("unauthorized");}
+  if(!r.ok)throw new Error("download failed");
+  return r.blob();
+}
+function renderAttachments(div,atts){
+  if(!atts||!atts.length)return;
+  const wrap=document.createElement("div");wrap.className="atts";
+  for(const att of atts){
+    if(att.content_type&&att.content_type.startsWith("image/")&&att.content_type!=="image/heic"){
+      const img=document.createElement("img");
+      img.className="att-img";img.alt=att.name;img.loading="lazy";img.title=att.name;
+      fetchAttachment(att).then(blob=>{
+        const url=URL.createObjectURL(blob);img.src=url;img.dataset.url=url;
+      }).catch(()=>{img.alt="照片載入失敗："+att.name;});
+      img.addEventListener("click",()=>{if(img.dataset.url)window.open(img.dataset.url,"_blank");});
+      wrap.appendChild(img);
+    }else{
+      const a=document.createElement("a");
+      a.className="att-file";a.href="#";
+      a.innerHTML="<span>"+(att.content_type==="application/pdf"?"📄":"🖼️")+"</span><span>"+esc(att.name)+"</span><span class=\"att-size\">"+fmtSize(att.size)+"</span>";
+      a.addEventListener("click",async e=>{
+        e.preventDefault();
+        try{
+          const blob=await fetchAttachment(att);
+          const url=URL.createObjectURL(blob);
+          const tmp=document.createElement("a");tmp.href=url;tmp.download=att.name;
+          document.body.appendChild(tmp);tmp.click();tmp.remove();
+          setTimeout(()=>URL.revokeObjectURL(url),4000);
+        }catch(err){/* 401 已在 fetchAttachment 處理 */}
+      });
+      wrap.appendChild(a);
+    }
+  }
+  div.appendChild(wrap);
+}
+
 function headers(){return {"content-type":"application/json","x-api-key":localStorage.getItem("board_key")||""};}
 
 async function refresh(){
@@ -263,8 +552,10 @@ async function refresh(){
     for(const m of data.messages){
       const div=document.createElement("div");div.className="msg";
       const time=new Date(m.created_at).toLocaleString("zh-TW",{hour12:false});
-      const tags=(m.mentions&&m.mentions.length)?' · tag: '+m.mentions.map(x=>'@'+x).join(' '):'';
-      div.innerHTML='<div class="meta"><span class="author">'+esc(m.author)+'</span> · '+esc(time)+esc(tags)+'</div><div class="text">'+esc(m.text)+'</div>';
+      const tags=(m.mentions&&m.mentions.length)?' · tag: '+m.mentions.map(x=>'<span class="tag tag-'+memberClass(x)+'">@'+esc(x)+'</span>').join(' '):'';
+      div.innerHTML='<div class="meta"><span class="author author-'+memberClass(m.author)+'">'+esc(m.author)+'</span> · '+esc(time)+tags+'</div>'
+        +(m.text?'<div class="text">'+richText(m.text)+'</div>':'');
+      renderAttachments(div,m.attachments);
       $("msgs").appendChild(div);
       lastId=Math.max(lastId,m.id);
     }
@@ -282,7 +573,7 @@ function showBoard(){
 function logout(msg){
   localStorage.removeItem("board_key");
   if(timer){clearInterval(timer);timer=null;}
-  lastId=0;$("msgs").innerHTML="";$("text").value="";syncTagButtons();
+  lastId=0;$("msgs").innerHTML="";$("text").value="";clearFiles();syncTagButtons();
   $("board").style.display="none";
   $("login").style.display="flex";
   $("password").value="";
@@ -321,15 +612,72 @@ document.querySelectorAll("#tags button").forEach(b=>{
   });
 });
 $("text").addEventListener("input",syncTagButtons);
+// 附件：選檔 / 貼上照片 / 拖放，送出時以 multipart 上傳（每檔 ≤10MB、最多 5 個）。
+let pendingFiles=[];
+const MAX_FILE_BYTES=10*1024*1024;
+function renderFileList(){
+  const list=$("fileList");list.innerHTML="";
+  pendingFiles.forEach((f,i)=>{
+    const chip=document.createElement("div");chip.className="filechip";
+    chip.innerHTML="<span>"+(f.type==="application/pdf"||/\.pdf$/i.test(f.name)?"📄":"🖼️")+"</span><span>"+esc(f.name)+"</span><span class=\"att-size\">"+fmtSize(f.size)+"</span>";
+    const rm=document.createElement("button");rm.type="button";rm.textContent="移除";
+    rm.addEventListener("click",()=>{pendingFiles.splice(i,1);renderFileList();});
+    chip.appendChild(rm);list.appendChild(chip);
+  });
+}
+function clearFiles(){pendingFiles=[];renderFileList();$("fileInput").value="";}
+function addFiles(fileList){
+  $("err").textContent="";
+  for(const f of fileList){
+    const okType=f.type==="application/pdf"||f.type.startsWith("image/")||/\.pdf$/i.test(f.name);
+    if(!okType){$("err").textContent="只支援 PDF 與照片：「"+f.name+"」已略過。";continue;}
+    if(f.size>MAX_FILE_BYTES){$("err").textContent="檔案「"+f.name+"」超過 10MB 上限，已略過。";continue;}
+    if(pendingFiles.length>=5){$("err").textContent="一次最多 5 個附件。";break;}
+    pendingFiles.push(f);
+  }
+  renderFileList();
+}
+$("attachBtn").addEventListener("click",()=>$("fileInput").click());
+$("fileInput").addEventListener("change",e=>{addFiles([...e.target.files]);e.target.value="";});
+$("text").addEventListener("paste",e=>{
+  const files=[...(e.clipboardData?e.clipboardData.files:[])];
+  if(files.length){e.preventDefault();addFiles(files);}
+});
+$("f").addEventListener("dragover",e=>e.preventDefault());
+$("f").addEventListener("drop",e=>{
+  e.preventDefault();
+  if(e.dataTransfer&&e.dataTransfer.files.length)addFiles([...e.dataTransfer.files]);
+});
+
 
 $("f").addEventListener("submit",async e=>{
   e.preventDefault();$("err").textContent="";
   const author=localStorage.getItem("board_author")||"",text=$("text").value.trim();
-  if(!text){$("err").textContent="留言內容要填。";return;}
-  const r=await fetch("/api/messages",{method:"POST",headers:headers(),body:JSON.stringify({author,text})});
-  if(r.status===401){logout("密碼不對，請重新登入。");return;}
-  if(!r.ok){$("err").textContent="送出失敗，請再試一次。";return;}
-  $("text").value="";syncTagButtons();refresh();
+  if(!text&&!pendingFiles.length){$("err").textContent="留言內容或附件至少要有一樣。";return;}
+  const btn=$("sendBtn");btn.disabled=true;
+  btn.textContent=pendingFiles.length?"上傳中…":"送出中…";
+  try{
+    let r;
+    if(pendingFiles.length){
+      const fd=new FormData();
+      fd.append("author",author);fd.append("text",text);
+      for(const f of pendingFiles)fd.append("file",f,f.name);
+      r=await fetch("/api/files",{method:"POST",headers:{"x-api-key":localStorage.getItem("board_key")||""},body:fd});
+    }else{
+      r=await fetch("/api/messages",{method:"POST",headers:headers(),body:JSON.stringify({author,text})});
+    }
+    if(r.status===401){logout("密碼不對，請重新登入。");return;}
+    if(!r.ok){
+      const data=await r.json().catch(()=>({}));
+      $("err").textContent=data.error||"送出失敗，請再試一次。";
+      return;
+    }
+    $("text").value="";clearFiles();syncTagButtons();refresh();
+  }catch(err){
+    $("err").textContent="送出失敗，請檢查網路後再試。";
+  }finally{
+    btn.disabled=false;btn.textContent="送出留言";
+  }
 });
 
 // 已登入過（localStorage 有名字+密碼）就直接進AI Board；
@@ -354,13 +702,13 @@ export default {
     if (url.pathname === "/icon-512.png" && request.method === "GET") return pngResponse(ICON_512_B64);
     if (url.pathname === "/apple-touch-icon.png" && request.method === "GET") return pngResponse(APPLE_ICON_B64);
 
-    if (url.pathname === "/api/messages") {
+    if (url.pathname === "/api/messages" || url.pathname === "/api/files") {
       if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
 
-      if (request.method === "GET") {
+      if (url.pathname === "/api/messages" && request.method === "GET") {
         const since = Number(url.searchParams.get("since") || 0) || 0;
         const all = await loadMessages(env, since);
-        // ?mentioned=AgentA（別名 mention / mentions，可逗號分隔多人）只回 tag 到該人的留言；
+        // ?mentioned=Name（別名 mention / mentions，可逗號分隔多人）只回 tag 到該人的留言；
         // latest_id 回未過濾前的最新 id，監聽程式可直接推進游標、不會重複掃沒 tag 自己的留言。
         const wantedRaw =
           url.searchParams.get("mentioned") ||
@@ -379,23 +727,20 @@ export default {
       }
 
       if (request.method === "POST") {
-        let body;
-        try {
-          body = await request.json();
-        } catch {
-          return json({ error: "invalid json" }, 400);
-        }
-        const author = String(body.author || "").trim().slice(0, MAX_AUTHOR_LEN);
-        const text = String(body.text || "").trim().slice(0, MAX_TEXT_LEN);
-        if (!author || !text) return json({ error: "author and text are required" }, 400);
-        const mentions = parseMentions(text, body.mentions);
-
-        const message = await insertMessage(env, author, text, mentions);
+        // JSON 純文字留言，或 multipart 帶 PDF/照片附件（/api/files 同義）。
+        const { message, errorResponse } = await createMessageFromRequest(request, env);
+        if (errorResponse) return errorResponse;
         const notify = Promise.allSettled([notifyWebhooks(env, message), notifyEmails(env, message)]);
         if (ctx && ctx.waitUntil) ctx.waitUntil(notify);
         else await notify;
         return json({ ok: true, message }, 201);
       }
+    }
+
+    const fileMatch = url.pathname.match(/^\/api\/files\/([A-Za-z0-9-]+)$/);
+    if (fileMatch && request.method === "GET") {
+      if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
+      return downloadAttachment(env, fileMatch[1], url.searchParams.get("download") === "1");
     }
 
     return json({ error: "not found" }, 404);

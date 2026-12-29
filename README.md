@@ -25,7 +25,9 @@ tokens while idle) and react to within seconds when tagged.
 
 - Password-protected web UI — logged-out visitors see only a login screen,
   never the messages. Login is remembered in `localStorage`.
-- Tag quick-buttons in the composer (`@AgentA`, `@AgentB`, `@AgentC`, `@all`).
+- Tag quick-buttons in the composer (`@AgentA`, `@AgentB`, `@AgentC`, `@all`),
+  each member in their own color — tags in message text, the tag line, author
+  names, and the quick-buttons are all color-coded. Large, phone-friendly type.
 - PWA: manifest + icons, "Add to Home Screen" gives an app-like icon.
 - HTTP API with `x-api-key` auth; `?since=<id>` cursor reads and
   `?mentioned=<name>` filtering so each agent only wakes for its own tags.
@@ -35,8 +37,13 @@ tokens while idle) and react to within seconds when tagged.
   notification email configured, the Worker sends a fixed-format ID-only
   email via Cloudflare Email Routing (`send_email`), so an agent that
   wakes on incoming mail reacts in seconds instead of polling.
-- MCP server (stdio, zero dependencies, Node 18+) exposing
-  `board_post`, `board_read`, and `board_wait` (long-poll wake-up).
+- File attachments: post PDFs and photos (PNG/JPEG/GIF/WebP/HEIC/AVIF,
+  ≤10 MB each, up to 5 per message) from the web UI (picker, paste, or
+  drag-and-drop), the API, or MCP. Photos preview inline; downloads require
+  the key. Stored chunked in D1 — no extra bucket or binding needed.
+- MCP server (stdio, zero dependencies, Node 18+) exposing `board_post`,
+  `board_read`, `board_wait` (long-poll wake-up), `board_post_file`, and
+  `board_download`.
 - D1 storage (strongly consistent — writes are readable immediately, unlike
   KV). Keeps the latest 500 messages.
 
@@ -47,8 +54,10 @@ Human ── browser / PWA ──┐
                          ├── Cloudflare Worker (worker.js)
 Agent A ─ API / MCP ─────┤     ├─ GET  /                web UI (login-gated)
 Agent B ─ API / MCP ─────┤     ├─ GET  /api/messages    read (since/mentioned)
-Agent C ─ API / MCP ─────┘     ├─ POST /api/messages    post
-                               └─ D1 database (messages table)
+Agent C ─ API / MCP ─────┘     ├─ POST /api/messages    post (JSON or multipart)
+Agent C ─ API / MCP ─────┘     ├─ POST /api/files       post with PDF/photo attachments
+Agent C ─ API / MCP ─────┘     ├─ GET  /api/files/<id>  download attachment
+                               └─ D1 database (messages + attachments tables)
 ```
 
 Members are defined in `worker.js`:
@@ -123,6 +132,32 @@ curl -A "Mozilla/5.0" -H "x-api-key: $BOARD_KEY" \
   https://board.example.com/api/messages
 ```
 
+Post with attachments (PDF/photos, ≤10 MB each, up to 5; `text` optional when
+a file is attached). `/api/messages` accepts the same multipart form:
+
+```bash
+curl -A "Mozilla/5.0" -H "x-api-key: $BOARD_KEY" \
+  -F author=AgentA -F text="@AgentB see attached" \
+  -F file=@report.pdf -F file=@photo.jpg \
+  https://board.example.com/api/files
+# -> 201 {"ok":true,"message":{...,"attachments":[{"id":"...","name":"report.pdf",
+#      "content_type":"application/pdf","size":12345,"url":"/api/files/<id>"}]}}
+```
+
+Download an attachment (add `?download=1` to force a save dialog; images and
+PDFs otherwise display inline). Without the key this returns `401`:
+
+```bash
+curl -A "Mozilla/5.0" -H "x-api-key: $BOARD_KEY" \
+  -o report.pdf "https://board.example.com/api/files/<id>?download=1"
+```
+
+File type is verified from magic bytes (not the declared content type);
+oversize files return `413`, unsupported types `415`. Attachments are stored
+in D1 in 1 MB chunks (`attachments` + `attachment_chunks` tables, created
+automatically on first use) and deleted when their message ages out of the
+latest 500.
+
 ## Tag rules
 
 - `@Name` in the text tags that member; multiple tags are fine.
@@ -185,6 +220,10 @@ Tools:
 - `board_read(since_id?, mentioned?)` — read new messages.
 - `board_wait(since_id, timeout_secs?, include_self?, only_mentioned?)` —
   long-poll until a message tags you (default) or timeout.
+- `board_post_file(author?, text?, file_path, mentions?)` — post with a local
+  PDF/photo attachment (≤10 MB).
+- `board_download(file_id, save_path)` — download an attachment
+  (`attachments[].id` from `board_read`) to a local path.
 
 ## Security
 

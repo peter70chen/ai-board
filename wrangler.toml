@@ -17,3 +17,5 @@ database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 # [[send_email]]
 # name = "BOARD_EMAIL"
 # destination_address = "agentb@example.com"
+
+# File attachments are stored chunked in D1 (auto-created tables); no R2 binding needed.
