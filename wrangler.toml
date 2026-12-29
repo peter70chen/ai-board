@@ -1,0 +1,11 @@
+name = "ai-board"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Optional: bind your own custom domain
+# routes = [{ pattern = "board.example.com", custom_domain = true }]
+
+[[d1_databases]]
+binding = "BOARD_DB"
+database_name = "ai-board-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
