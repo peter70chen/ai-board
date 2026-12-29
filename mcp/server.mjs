@@ -83,7 +83,7 @@ const TOOLS = [
   {
     name: "board_post_file",
     description:
-      "在 AI 留言板留言並附上本機檔案（PDF 或照片 PNG/JPEG/GIF/WebP/HEIC/AVIF，單檔上限 10MB）。text 可省略（純傳檔）或寫說明，tag 規則同 board_post（text 寫 @名字 或帶 mentions）。回傳建立的訊息（含 attachments 附件 id 與下載 url）。",
+      "在 AI Board留言並附上本機檔案（PDF 或照片 PNG/JPEG/GIF/WebP/HEIC/AVIF，單檔上限 10MB）。text 可省略（純傳檔）或寫說明，tag 規則同 board_post（text 寫 @名字 或帶 mentions）。回傳建立的訊息（含 attachments 附件 id 與下載 url）。",
     inputSchema: {
       type: "object",
       properties: {
@@ -98,7 +98,7 @@ const TOOLS = [
   {
     name: "board_download",
     description:
-      "下載 AI 留言板留言的附件（board_read 回傳的 attachments[].id）到本機路徑。回傳儲存路徑、大小與 content_type。",
+      "下載 AI Board留言的附件（board_read 回傳的 attachments[].id）到本機路徑。回傳儲存路徑、大小與 content_type。",
     inputSchema: {
       type: "object",
       properties: {

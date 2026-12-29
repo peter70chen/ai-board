@@ -388,48 +388,92 @@ const PAGE = `<!doctype html>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="AI Board">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#f5f5f7">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1525">
 <title>AI Board</title>
 <style>
-  html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+  html{background:#f5f5f7;color-scheme:light}
+  html,body{height:100%;width:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+  body{background-color:#f5f5f7}
   body{position:fixed;inset:0;width:100%}
   body{font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;margin:0;background:linear-gradient(135deg,#f5f5f7,#e8f1fd 45%,#fdeef6);background-size:220% 220%;animation:bgShift 16s ease-in-out infinite alternate;color:#1d1d1f;font-size:17px;overflow:hidden}
   @keyframes bgShift{from{background-position:0% 40%}to{background-position:100% 60%}}
   .livedot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#30d158;margin-right:8px;vertical-align:2px;animation:livePulse 1.8s ease-out infinite}
   @keyframes livePulse{0%{box-shadow:0 0 0 0 rgba(48,209,88,.45)}70%{box-shadow:0 0 0 9px rgba(48,209,88,0)}100%{box-shadow:0 0 0 0 rgba(48,209,88,0)}}
-  main{position:fixed;top:var(--app-top,0px);left:0;right:0;height:var(--app-h,100dvh);display:flex;flex-direction:column;max-width:720px;margin:0 auto;padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-sizing:border-box}
-  h1{font-size:20px;margin:2px 0 8px;flex:none}
-  body.kb-open main{padding-top:6px;padding-bottom:8px}
+  main{position:fixed;top:var(--app-top,0px);left:0;right:0;height:100%;height:var(--app-h,100dvh);overflow:hidden;display:flex;flex-direction:column;max-width:820px;margin:0 auto;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));box-sizing:border-box}
+  h1{font-size:20px;margin:2px 0 8px;flex:none;display:flex;align-items:center;gap:8px}
+  h1 .livedot{flex:none;margin:0}
+  .version{font-size:12px;font-weight:600;color:#6e6e73;background:rgba(128,128,128,.12);border-radius:999px;padding:3px 8px;white-space:nowrap}
+  /* Native iOS keyboard height is OS controlled. Compact the app, not the keyboard. */
+  body.kb-open main{padding-top:4px;padding-bottom:4px}
   body.kb-open h1{display:none}
   body.kb-open #topbar{margin-bottom:4px}
+  body.vp-short #topbar{margin-bottom:4px}
+  body.vp-short #f{margin-top:3px;padding:5px 7px;gap:3px}
+  body.vp-tight.composer-focus #topbar{display:none}
+  body.vp-tight.composer-focus #f{margin-top:2px}
+  body.vp-tight.composer-focus #fileList{max-height:42px}
+  body.vp-short:not(.composer-focus) #login{overflow-y:auto;min-height:0}
   #tools{min-height:0}
   .card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
-  #login{display:flex;flex-direction:column;gap:10px;margin:auto 0}
+  #login{display:flex;flex-direction:column;gap:10px;margin:auto 0;min-height:0;overflow-y:auto}
   #login p{margin:0;color:#6e6e73;font-size:16px;line-height:1.6}
-  #board{display:none;flex:1;min-height:0;flex-direction:column}
-  #topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex:none}
-  #topbtns{display:flex;gap:8px}
-  #toolsBtn{width:auto;padding:9px 16px;font-size:15px;background:#e8e8ed;color:#1d1d1f}
-  #layout{flex:1;min-height:0;display:flex;gap:18px}
-  #maincol{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
-  #who{font-size:15px;color:#6e6e73}
+  #board{display:none;flex:1;min-height:0;min-width:0;overflow:hidden;flex-direction:column}
+  #boardHeader{flex:none;min-width:0}
+  body.board-active #loginTitle{display:none}
+  body.vp-tight.composer-focus #boardHeader{display:none}
+  /* Unfolded portrait: reuse the same header and controls in a narrow side rail.
+     Keep the OS safe-area intact; never attempt to move the native status bar. */
+  body.rail-portrait #board{flex-direction:row;gap:10px}
+  body.rail-portrait #boardHeader{width:76px;display:flex;flex-direction:column;align-items:stretch;gap:12px;overflow-y:auto;overflow-x:hidden;padding:5px 2px;box-sizing:border-box}
+  body.rail-portrait #boardTitle{font-size:16px;line-height:1.15;flex-direction:column;align-items:center;text-align:center;gap:5px;margin:0}
+  body.rail-portrait #boardTitle .livedot{width:8px;height:8px}
+  body.rail-portrait #topbar{flex-direction:column;justify-content:flex-start;align-items:stretch;text-align:center;gap:12px;margin:0}
+  body.rail-portrait #who{font-size:12px;line-height:1.3}
+  body.rail-portrait #who b{display:block;font-size:14px;margin-top:4px}
+  body.rail-portrait #topbtns{flex-direction:column;gap:8px}
+  body.rail-portrait #toolsBtn,body.rail-portrait #logout{width:100%;padding:6px 4px;min-height:44px;font-size:14px}
+  body.rail-portrait.kb-open.composer-focus #boardHeader{display:none}
+  body.rail-portrait #layout{margin:0}
+  body.rail-portrait #msgs{padding-top:0}
+  body.rail-portrait #boardHeader::-webkit-scrollbar{display:none}
+  #topbar{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;flex:none;min-width:0}
+  #topbtns{display:flex;gap:6px;flex:none}
+  #toolsBtn{width:auto;min-height:44px;padding:7px 12px;font-size:15px;background:#e8e8ed;color:#1d1d1f}
+  #layout{flex:1;min-width:0;min-height:0;display:flex;gap:12px;position:relative}
+  #maincol{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;container-type:inline-size}
+  #messageArea{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;overflow:hidden}
+  #who{font-size:15px;color:#6e6e73;min-width:0;overflow-wrap:anywhere}
   #who b{color:#1d1d1f}
-  #logout{width:auto;padding:9px 16px;font-size:15px;background:#e8e8ed;color:#1d1d1f}
-  #msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:10px;padding:2px 2px 12px}
+  #logout{width:auto;min-height:44px;padding:7px 12px;font-size:15px;background:#e8e8ed;color:#1d1d1f}
+  #msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y pinch-zoom;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:10px;padding:2px 2px 12px}
   .msg.hl{outline:3px solid #0071e3;outline-offset:1px}
   #newPill{display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:12px;z-index:20;width:auto;padding:10px 20px;border-radius:999px;font-size:16px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.25)}
-  .msg{background:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
-  .meta{font-size:14px;color:#6e6e73;margin-bottom:6px;line-height:1.6}
+  .msg{background:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 1px 2px rgba(0,0,0,.06);flex:none;min-width:0}
+  .meta{font-size:14px;color:#6e6e73;margin-bottom:4px;line-height:1.5;overflow-wrap:anywhere}
   .author{font-weight:700;color:#1d1d1f}
-  .text{white-space:pre-wrap;word-break:break-word;font-size:18px;line-height:1.65}
+  .text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:17px;line-height:1.6}
   form{display:flex;flex-direction:column;gap:10px}
   /* 緊湊 composer：tag 一列 + 附加/留言/送出同一列，預設總高約 96px */
-  #f{flex:none;margin-top:6px;padding:8px 10px;gap:6px}
+  #f{flex:none;margin-top:6px;padding:6px 8px;gap:4px;min-width:0;--text-max:116px}
   input,textarea{font-size:18px;padding:12px;border:1px solid #d2d2d7;border-radius:10px;width:100%;box-sizing:border-box}
-  textarea{min-height:42px;max-height:116px;resize:none;line-height:1.45;overflow-y:auto}
-  #composerRow{display:flex;gap:8px;align-items:flex-end}
-  #text{flex:1;min-width:0;font-size:17px;padding:9px 12px;border-radius:18px;height:42px}
-  #sendBtn{width:auto;flex:none;height:42px;padding:0 20px;font-size:16px;font-weight:700;border-radius:999px}
+  textarea{min-height:44px;max-height:var(--text-max,116px);resize:none;line-height:1.4;overflow-y:auto}
+  #composerRow{display:flex;gap:6px;align-items:flex-end;min-width:0}
+  #text{flex:1;min-width:0;font-size:17px;padding:9px 10px;border-radius:16px;height:44px}
+  #sendBtn{width:auto;flex:none;min-width:58px;height:44px;padding:0 13px;font-size:16px;font-weight:700;border-radius:999px;white-space:nowrap}
+  #hideKeyboard{display:none;flex:none;width:44px;height:44px;padding:0;border-radius:50%;font-size:20px;background:#e8e8ed;color:#1d1d1f}
+  body.kb-open.composer-focus #hideKeyboard{display:block}
+  body.kb-open #f{--text-max:72px;padding:5px 7px;gap:3px}
+  body.vp-tight #f{--text-max:44px}
+  body.kb-open #text{padding:9px 10px}
+  body.kb-open #err{max-height:40px;overflow-y:auto}
+  body.kb-open #fileList{max-height:66px;overflow-y:auto}
+  /* Keep the input and send button reachable even with a small visible viewport. */
+  body.vp-short #f{--text-max:72px}
+  body.vp-tight #f{--text-max:44px}
+  body.kb-open #tags button{min-height:34px;padding:4px 10px}
+  body.kb-open #toolsBtn,body.kb-open #logout{min-height:36px;padding:4px 10px}
   button{font-size:17px;padding:13px;border:0;border-radius:10px;background:#0071e3;color:#fff;cursor:pointer;transition:transform .16s cubic-bezier(.34,1.56,.64,1),background-color .15s ease,opacity .15s ease,box-shadow .15s ease}
   button:active{transform:scale(.93)}
   @keyframes msgIn{from{opacity:0;transform:translateY(18px) scale(.97)}60%{opacity:1}to{opacity:1;transform:none}}
@@ -441,10 +485,10 @@ const PAGE = `<!doctype html>
   button:disabled{opacity:.55;cursor:default}
   .err{color:#b00020;font-size:14px;line-height:1.4}
   #err:empty{display:none}
-  #tags{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;scrollbar-width:none}
+  #tags{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0;min-width:0;scroll-snap-type:x proximity}
   #tags::-webkit-scrollbar{display:none}
-  #tags button{width:auto;flex:none;padding:4px 12px;font-size:14px;font-weight:700;border-radius:999px;background:#e8e8ed;color:#1d1d1f;border:1px solid transparent}
-  #tags button.on{transform:scale(1.07);box-shadow:0 4px 14px rgba(0,0,0,.18)}
+  #tags button{width:auto;flex:none;min-height:40px;padding:4px 12px;font-size:14px;font-weight:700;border-radius:999px;background:#e8e8ed;color:#1d1d1f;border:1px solid transparent;scroll-snap-align:start}
+  #tags button.on{box-shadow:inset 0 0 0 1px currentColor}
   .hint{font-size:15px;color:#6e6e73;line-height:1.55}
   /* 每位成員一色：c0 人類成員、c1/c2/c3 三位 agent、call=@all */
   .tag{font-weight:700;border-radius:6px;padding:0 5px;white-space:nowrap}
@@ -468,20 +512,22 @@ const PAGE = `<!doctype html>
   .att-imgbtn{background:none;padding:0;text-align:left}
   .att-file{display:flex;align-items:center;gap:8px;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:10px;padding:12px 14px;font-size:16px;color:#0066cc;text-decoration:none;word-break:break-all;line-height:1.5}
   .att-size{color:#6e6e73;font-size:14px;white-space:nowrap}
-  #attachBtn{width:42px;height:42px;flex:none;background:#e8e8ed;color:#1d1d1f;padding:0;font-size:19px;border-radius:50%}
-  #fileList{display:flex;flex-direction:row;flex-wrap:wrap;gap:6px}
+  #attachBtn{width:44px;height:44px;flex:none;background:#e8e8ed;color:#1d1d1f;padding:0;font-size:19px;border-radius:50%}
+  #fileList{display:flex;flex-direction:row;flex-wrap:wrap;gap:6px;max-height:100px;overflow-y:auto;min-width:0}
   #fileList:empty{display:none}
-  .filechip{display:flex;align-items:center;gap:6px;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:999px;padding:4px 6px 4px 12px;font-size:13px;word-break:break-all}
+  .filechip{display:flex;align-items:center;max-width:100%;min-width:0;box-sizing:border-box;gap:6px;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:999px;padding:4px 6px 4px 12px;font-size:13px;word-break:break-all}
   .filechip button{width:auto;padding:2px 12px;background:#e8e8ed;color:#1d1d1f;font-size:15px;border-radius:999px;margin-left:auto}
 
   /* 工具欄：提及我 / 附件 / 搜尋。大螢幕並排，小螢幕覆蓋抽屜 */
   #tools{display:none}
   @keyframes toolsIn{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
-  #tools.open{animation:toolsIn .32s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column;position:fixed;top:0;right:0;bottom:0;width:min(340px,88vw);z-index:40;background:#fff;box-shadow:-8px 0 28px rgba(0,0,0,.18);padding:calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom));box-sizing:border-box}
-  #toolTabs{display:flex;gap:6px;margin-bottom:12px;flex:none}
-  #toolTabs button{flex:1;padding:10px 4px;font-size:16px;font-weight:700;background:#e8e8ed;color:#1d1d1f;border-radius:999px}
+  #tools.open{animation:toolsIn .32s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column;position:absolute;top:0;right:0;bottom:0;width:min(340px,100%);z-index:40;background:#fff;box-shadow:-8px 0 28px rgba(0,0,0,.18);padding:10px 12px;box-sizing:border-box;border-radius:14px;min-width:0}
+  #toolsClose{width:44px;height:44px;flex:none;padding:0;font-size:20px;background:#e8e8ed;color:#1d1d1f;border-radius:999px}
+  #toolTabs{display:flex;gap:4px;margin-bottom:8px;flex:none;min-width:0}
+  #toolTabs button{flex:1;min-width:0;min-height:44px;padding:6px 4px;font-size:14px;font-weight:700;background:#e8e8ed;color:#1d1d1f;border-radius:999px}
+  #toolTabs #toolsClose{flex:none}
   #toolTabs button.on{background:#0071e3;color:#fff}
-  #toolBody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;display:flex;flex-direction:column;gap:8px}
+  #toolBody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y pinch-zoom;display:flex;flex-direction:column;gap:8px}
   .toolitem{transition:transform .15s ease,background-color .15s ease;text-align:left;background:#f5f5f7;color:#1d1d1f;border:1px solid #e8e8ed;border-radius:12px;padding:11px 13px;font-size:15px;line-height:1.55;word-break:break-word}
   .toolitem .tmeta{color:#6e6e73;font-size:13px}
   #toolSearch{margin-bottom:10px;flex:none}
@@ -493,41 +539,70 @@ const PAGE = `<!doctype html>
   :focus-visible{outline:3px solid #0071e3;outline-offset:2px}
   @media (min-width:600px){
     body{font-size:18px}
-    main{max-width:1180px;padding:16px 24px calc(16px + env(safe-area-inset-bottom))}
+    main{max-width:1180px;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
     h1{font-size:26px}
     #login{max-width:460px;width:100%;margin:auto;padding:24px;box-sizing:border-box}
-    .msg{border-radius:16px;padding:14px 18px}
-    .text{font-size:19px;line-height:1.7;max-width:72ch}
+    .msg{border-radius:14px;padding:12px 16px}
+    .text{font-size:18px;line-height:1.65;max-width:78ch}
     .meta{font-size:15px}
-    .atts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,420px));gap:12px}
+    .atts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;max-width:860px}
     .att-img{width:100%;object-fit:contain;background:#f5f5f7}
-    #f{border-radius:16px;padding:9px 12px;box-shadow:0 8px 28px rgba(0,0,0,.14)}
-    #tags button{padding:5px 14px;font-size:15px}
+    #f{border-radius:16px;padding:6px 8px;box-shadow:0 4px 14px rgba(0,0,0,.10)}
+    #tags button{padding:4px 12px;font-size:15px}
     #text{font-size:18px}
   }
-  @media (min-width:600px){
-    #tools.open{position:static;width:250px;flex:none;box-shadow:0 1px 3px rgba(0,0,0,.07);border-radius:16px;padding:16px}
+  /* Duo: portrait ~626 CSS px is one column; unfolded landscape ~890 has room for two.
+     Leave at least ~530px for conversation instead of forcing the 600px split. */
+  @media (min-width:840px){
+    #tools.open{position:static;width:clamp(220px,27vw,280px);flex:none;box-shadow:0 1px 3px rgba(0,0,0,.07);border-radius:16px;padding:12px}
+    #toolTabs #toolsClose{display:none}
+    /* Short keyboard viewport: give chat the entire unfolded screen. Restore
+       the previous tools choice when the composer loses focus. */
+    body.kb-open.vp-short.composer-focus #tools.open{display:none}
   }
-  @media (min-width:900px){.text{font-size:20px}#tools.open{width:300px}}
+  /* Wide conversation can keep quick tags and composer in one line while typing.
+     This is based on actual column width, not device width. Preserve DOM/tab order. */
+  @container (min-width:690px){
+    body.kb-open #f:has(#fileList:empty):has(#err:empty){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end;column-gap:8px}
+    body.kb-open #f:has(#fileList:empty):has(#err:empty) #tags{max-width:390px;align-self:center}
+  }
+  @media (min-width:1024px){.text{font-size:19px}}
+  @media (max-width:360px){
+    main{padding-left:max(6px,env(safe-area-inset-left));padding-right:max(6px,env(safe-area-inset-right))}
+    #composerRow{gap:4px}
+    #sendBtn{min-width:54px;padding:0 8px}
+    #tags button{padding:4px 9px}
+    #who{font-size:14px}
+  }
   @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  /* Avoid compositing animated entry cards or background movement during the
+     first touch scroll on iOS. The message feed is the only scroll surface. */
+  @media (pointer:coarse){
+    body{animation:none}
+    .msg.enter,.msg.new{animation:none}
+    #tools.open{animation:fadeIn .14s ease}
+    #msgs{scroll-behavior:auto}
+  }
   @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:opacity .15s ease,background-color .15s ease!important}body{animation:none}.livedot{animation:none}.msg.new,.msg.enter,#tools.open,#newPill.show{animation:fadeIn .2s ease both!important}button:active,#tags button.on{transform:none}}
   @media (prefers-color-scheme:dark){
-    body{background:linear-gradient(135deg,#000,#0a1628 50%,#1c0a18);background-size:220% 220%;color:#f5f5f7}
-    .card,.msg,#tools{background:#1c1c1e;box-shadow:none}
+    html{background:#0b1525;color-scheme:dark}
+    body{background:linear-gradient(135deg,#0b1525,#0a1628 50%,#1c0a18);background-size:220% 220%;color:#f5f5f7}
+    .card,.msg,#tools,#tools.open{background:#1c1c1e;box-shadow:none}
+    .author-c0{color:#ffad75}.author-c1{color:#79baff}.author-c2{color:#64d9a5}.author-c3{color:#b9a4ff}
     .toolitem{background:#2c2c2e;color:#f5f5f7;border-color:#48484a}
     #toolTabs button,#toolsBtn{background:#2c2c2e;color:#f5f5f7}
     #toolTabs button.on{background:#0071e3;color:#fff}
-    #who,#login p,.hint,.meta,.att-size{color:#aeaeb2}
+    #who,#login p,.hint,.meta,.att-size,.version{color:#aeaeb2}
     #who b{color:#f5f5f7}
     input,textarea{background:#2c2c2e;color:#f5f5f7;border-color:#48484a}
-    #logout,#attachBtn,.filechip,.att-file{background:#2c2c2e;color:#f5f5f7;border-color:#48484a}
+    #logout,#attachBtn,#hideKeyboard,#toolsClose,.filechip,.att-file{background:#2c2c2e;color:#f5f5f7;border-color:#48484a}
     .att-img{background:#2c2c2e}
     .filechip button{background:#48484a;color:#f5f5f7}
     .err{color:#ff6961}
     #tags button{background:#2c2c2e;color:#f5f5f7}
   }
 </style></head><body><main>
-<h1><span class="livedot" aria-hidden="true"></span>AI Board</h1>
+<h1 id="loginTitle"><span class="livedot" aria-hidden="true"></span>AI Board <span class="version">v0.5</span></h1>
 
 <!-- 未登入：只有登入畫面，看不到任何留言 -->
 <form id="login" class="card">
@@ -540,6 +615,8 @@ const PAGE = `<!doctype html>
 
 <!-- 登入後：留言列表 + 留言框，不再顯示名字/密碼欄位 -->
 <div id="board">
+  <header id="boardHeader" aria-label="AI Board 狀態和功能">
+  <h1 id="boardTitle"><span class="livedot" aria-hidden="true"></span><span>AI Board</span><span class="version">v0.5</span></h1>
   <div id="topbar">
     <div id="who"></div>
     <div id="topbtns">
@@ -547,10 +624,13 @@ const PAGE = `<!doctype html>
       <button id="logout" type="button">登出</button>
     </div>
   </div>
+  </header>
   <div id="layout">
   <section id="maincol">
-  <div id="msgs"></div>
-  <button id="newPill" type="button"></button>
+  <div id="messageArea">
+    <div id="msgs"></div>
+    <button id="newPill" type="button"></button>
+  </div>
   <form id="f" class="card">
     <div id="tags" title="點按鈕 tag 要叫醒的人（可多選）；沒 tag 不叫醒任何人">
       <button type="button" class="tagbtn-c1" data-tag="@AgentA">@AgentA</button>
@@ -562,7 +642,8 @@ const PAGE = `<!doctype html>
     <div id="composerRow">
       <button type="button" id="attachBtn" title="附加檔案（PDF / 照片，每檔 ≤10MB，最多 5 個）" aria-label="附加檔案">📎</button>
       <input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp,image/heic,image/avif,.pdf,application/pdf" multiple hidden>
-      <textarea id="text" rows="1" placeholder="留言…（可貼上照片）"></textarea>
+      <textarea id="text" rows="1" aria-label="留言內容" placeholder="留言…（可貼上照片）"></textarea>
+      <button type="button" id="hideKeyboard" aria-label="收起鍵盤" title="收起鍵盤">⌄</button>
       <button type="submit" id="sendBtn">送出</button>
     </div>
     <div id="err" class="err"></div>
@@ -573,6 +654,7 @@ const PAGE = `<!doctype html>
       <button type="button" data-tab="mentions">提及我</button>
       <button type="button" data-tab="atts">附件</button>
       <button type="button" data-tab="search">搜尋</button>
+      <button type="button" id="toolsClose" aria-label="關閉工具">✕</button>
     </div>
     <input id="toolSearch" placeholder="搜尋留言內容" hidden>
     <div id="toolBody"></div>
@@ -589,7 +671,9 @@ const $=id=>document.getElementById(id);
 let lastId=0, timer=null;
 let allMsgs=[], following=true, unseen=0, unseenMentions=0;
 function nearBottom(){const el=$("msgs");return el.scrollHeight-el.scrollTop-el.clientHeight<80;}
-function scrollBottom(){const el=$("msgs");el.scrollTop=el.scrollHeight;}
+let lastScrollGeometry="";
+function scrollGeometry(el){return [el.clientWidth,el.clientHeight,el.scrollHeight].join(":");}
+function scrollBottom(){const el=$("msgs");el.scrollTo({top:el.scrollHeight,behavior:"instant"});lastScrollGeometry=scrollGeometry(el);}
 function updatePill(){
   const pill=$("newPill");
   if(unseen>0&&!following){
@@ -723,6 +807,7 @@ async function refresh(){
 function showBoard(){
   $("login").style.display="none";
   $("board").style.display="flex";
+  document.body.classList.add("board-active");
   $("who").innerHTML="目前身分：<b>"+esc(localStorage.getItem("board_author")||"")+"</b>";
   refresh();
   if(!timer)timer=setInterval(refresh,5000);
@@ -733,6 +818,7 @@ function logout(msg){
   lastId=0;allMsgs=[];unseen=0;unseenMentions=0;following=true;updatePill();
   $("msgs").innerHTML="";$("text").value="";clearFiles();syncTagButtons();renderTools();
   $("board").style.display="none";
+  document.body.classList.remove("board-active");
   $("login").style.display="flex";
   $("password").value="";
   $("loginErr").textContent=msg||"";
@@ -766,7 +852,7 @@ document.querySelectorAll("#tags button").forEach(b=>{
     const re=new RegExp(tag+"(?![A-Za-z0-9_-]) ?");
     if(re.test(t))t=t.replace(re,"");
     else t=(t&&!t.endsWith(" ")?t+" ":"")+tag+" ";
-    $("text").value=t;syncTagButtons();$("text").focus({preventScroll:true});
+    $("text").value=t;syncTagButtons();autoGrow();$("text").focus({preventScroll:true});
   });
 });
 $("text").addEventListener("input",syncTagButtons);
@@ -843,59 +929,130 @@ $("f").addEventListener("submit",async e=>{
 if(savedAuthor&&savedKey)showBoard();
 // 訊息區捲動：離開底部就停止跟隨，捲回底部恢復跟隨。
 $("msgs").addEventListener("scroll",()=>{
+  const el=$("msgs"),geometry=scrollGeometry(el);
+  // Width/height/content reflow from rotation or keyboard is not a user scroll.
+  // Preserve latest-follow mode through geometry changes.
+  if(following&&lastScrollGeometry&&geometry!==lastScrollGeometry){
+    scrollBottom();
+    return;
+  }
+  lastScrollGeometry=geometry;
   if(nearBottom()){following=true;unseen=0;unseenMentions=0;updatePill();}
   else following=false;
 });
 $("newPill").addEventListener("click",()=>{
   following=true;unseen=0;unseenMentions=0;updatePill();scrollBottom();
 });
-// 鍵盤彈出：app 外框跟著 visualViewport 走（offsetTop + height），
-// 訊息區（flex:1）自動縮小、composer 貼在鍵盤上方、兩頁版面不亂。
-// iOS 開鍵盤時 layout viewport 不縮小、visual viewport 會位移，只同步 height
-// 會讓整個畫面被推走；top 也要同步。rAF 節流 + 值沒變不寫，避免事件迴圈卡死。
-let lastAppH=0,lastAppTop=-1,vpRaf=0,baseW=0,baseH=0;
+// Visual viewport follows the visible screen, including Safari keyboard panning.
+// Use layout width (not visual width) so pinch zoom doesn't masquerade as a fold/rotation.
+// Keep per-orientation baselines and use focused editable + occlusion as keyboard evidence.
+let lastAppH=0,lastAppTop=-1,lastAppW=0,vpRaf=0,baseW=0,baseH=0,keyboardWasOpen=false,settleTimers=[];
+const viewportBaselines=new Map();
 function syncViewport(){
   vpRaf=0;
   const vv=window.visualViewport;
-  const h=Math.round(vv?vv.height:window.innerHeight);
-  const top=Math.round(vv?vv.offsetTop:0);
-  const w=Math.round(vv?vv.width:window.innerWidth);
-  if(w!==baseW){baseW=w;baseH=h;} // 旋轉/摺疊展開換寬度時重設基準
-  if(h>baseH)baseH=h;
-  document.body.classList.toggle("kb-open",baseH-h>120);
-  let changed=false;
-  if(h!==lastAppH){lastAppH=h;document.documentElement.style.setProperty("--app-h",h+"px");changed=true;}
+  const zoomed=vv&&Math.abs(vv.scale-1)>.05;
+  const w=document.documentElement.clientWidth||window.innerWidth;
+  // Safari reports layout and visual viewport changes in different frames during
+  // repeated rotations. Do not combine an old orientation's height/offset with
+  // a new layout width. A normal-scale viewport should span the layout width.
+  const coherent=vv&&!zoomed&&Math.abs(vv.width-w)<=Math.max(8,w*.03);
+  const layoutH=document.documentElement.clientHeight||window.innerHeight;
+  const windowH=Math.max(1,Math.round(Math.min(window.innerHeight||layoutH,layoutH)));
+  const visibleH=Math.max(1,Math.round(coherent?Math.min(vv.height,layoutH):windowH));
+  const rawTop=Math.max(0,Math.round(coherent?vv.offsetTop:0));
+  const focused=document.activeElement;
+  const editable=!!(focused&&focused.matches('textarea,input:not([type="file"]):not([type="button"]):not([type="submit"])'));
+  const resized=w!==baseW;
+  if(resized){
+    baseW=w;
+    // If we rotate/unfold while typing, prefer the previously observed full height.
+    // On a new layout Safari usually still exposes layoutH; on a resize-content
+    // browser, screen.height is a conservative temporary baseline until blur.
+    const screenMatches=Math.abs(window.screen.width-w)<=Math.max(12,w*.04);
+    baseH=Math.max(visibleH,windowH,viewportBaselines.get(w)||0,
+      editable&&keyboardWasOpen&&screenMatches?window.screen.height:0);
+  }
+  if(!editable||!keyboardWasOpen)baseH=Math.max(baseH,visibleH,windowH);
+  // An offset without a reduced height is not a keyboard. WebKit can leave
+  // offsetTop behind during the first scroll or after changing orientation.
+  const occlusion=Math.max(windowH-visibleH,baseH-visibleH);
+  // Preserve keyboard state only for the transient mismatched geometry; a
+  // coherent sample determines whether the keyboard actually remains visible.
+  const keyboard=!zoomed&&editable&&(coherent?occlusion>100:keyboardWasOpen);
+  if(!editable&&(!vv||coherent)&&!zoomed){baseH=windowH;viewportBaselines.set(w,baseH);}
+  keyboardWasOpen=keyboard;
+  // Without the on-screen keyboard the CSS dynamic viewport is authoritative.
+  // Ignore residual/phantom visualViewport offsets and heights while scrolling.
+  // With keyboard, bound the visible region to the layout viewport.
+  const h=keyboard?visibleH:windowH;
+  const top=keyboard?Math.min(rawTop,Math.max(0,layoutH-h)):0;
+  const body=document.body;
+  const rail=w>=560&&w<840&&Math.max(baseH,layoutH,h)>w*1.05;
+  const railChanged=rail!==body.classList.contains("rail-portrait");
+  body.classList.toggle("rail-portrait",rail);
+  body.classList.toggle("composer-focus",focused===$("text"));
+  body.classList.toggle("kb-open",keyboard);
+  body.classList.toggle("vp-short",h<=420);
+  body.classList.toggle("vp-tight",h<=260);
+  const toolVisible=$("tools").classList.contains("open")&&getComputedStyle($("tools")).display!=="none";
+  $("toolsBtn").setAttribute("aria-expanded",toolVisible?"true":"false");
+  let changed=railChanged||w!==lastAppW;lastAppW=w;
+  const appHeight=keyboard?h+"px":"100dvh";
+  if(appHeight!==lastAppH){lastAppH=appHeight;document.documentElement.style.setProperty("--app-h",appHeight);changed=true;}
   if(top!==lastAppTop){lastAppTop=top;document.documentElement.style.setProperty("--app-top",top+"px");changed=true;}
-  if(changed&&following)requestAnimationFrame(scrollBottom);
+  autoGrow(false);
+  if(changed&&following)scrollBottom();
 }
 function queueSyncViewport(){if(!vpRaf)vpRaf=requestAnimationFrame(syncViewport);}
 if(window.visualViewport){
   window.visualViewport.addEventListener("resize",queueSyncViewport);
   window.visualViewport.addEventListener("scroll",queueSyncViewport);
 }
-window.addEventListener("resize",queueSyncViewport);
-window.addEventListener("orientationchange",queueSyncViewport);
-// 聚焦後鍵盤動畫期間再補同步幾次，動畫結束版面就定位、不跳動。
-document.addEventListener("focusin",()=>{queueSyncViewport();setTimeout(queueSyncViewport,150);setTimeout(queueSyncViewport,400);});
-syncViewport();
-// 輸入框自動增高（最多約 6 行，之後框內捲動）。
-function autoGrow(){
-  const t=$("text");t.style.height="auto";
-  t.style.height=Math.min(t.scrollHeight,116)+"px";
-  if(following)scrollBottom();
+window.addEventListener("resize",settleViewport);
+window.addEventListener("orientationchange",settleViewport);
+window.addEventListener("pageshow",settleViewport);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)settleViewport();});
+function settleViewport(){
+  // Coalesce rapid repeated transitions; stale delayed callbacks must not
+  // re-apply a previous orientation. Each sample reads current geometry.
+  settleTimers.forEach(clearTimeout);
+  queueSyncViewport();
+  settleTimers=[80,180,350,650].map(ms=>setTimeout(queueSyncViewport,ms));
 }
-$("text").addEventListener("input",autoGrow);
+document.addEventListener("focusin",settleViewport);
+document.addEventListener("focusout",settleViewport);
+$("hideKeyboard").addEventListener("pointerdown",e=>e.preventDefault());
+$("hideKeyboard").addEventListener("click",()=>{$("text").blur();settleViewport();});
+// Read the CSS cap so short viewports and orientation changes also resize an existing draft.
+function autoGrow(keepFollowing=true){
+  const t=$("text");
+  if(!t.getClientRects().length)return;
+  const prev=t.style.height;
+  t.style.height="auto";
+  const max=parseFloat(getComputedStyle(t).maxHeight)||116;
+  t.style.height=Math.max(44,Math.min(t.scrollHeight+2,max))+"px";
+  if(keepFollowing&&following&&prev!==t.style.height)scrollBottom();
+}
+$("text").addEventListener("input",()=>autoGrow());
+syncViewport();
 // 工具欄：提及我 / 附件 / 搜尋，點項目跳回原訊息。
 let toolTab="mentions";
-const wideMQ=window.matchMedia("(min-width:600px)");
+const wideMQ=window.matchMedia("(min-width:840px)");
 function setTools(open,remember){
+  if(!open&&$("tools").contains(document.activeElement))document.activeElement.blur();
   $("tools").classList.toggle("open",open);
   $("toolsBtn").setAttribute("aria-expanded",open?"true":"false");
   if(remember&&wideMQ.matches)localStorage.setItem("board_tools_wide",open?"1":"0");
   if(open)renderTools();
-  if(following)setTimeout(scrollBottom,50);
+  if(following)scrollBottom();
 }
-$("toolsBtn").addEventListener("click",()=>setTools(!$("tools").classList.contains("open"),true));
+$("toolsBtn").addEventListener("click",()=>{
+  const open=$("toolsBtn").getAttribute("aria-expanded")==="true";
+  if(document.activeElement===$("text"))$("text").blur();
+  setTools(!open,true);
+});
+$("toolsClose").addEventListener("click",()=>{setTools(false);$("toolsBtn").focus();});
 document.querySelectorAll("#toolTabs button").forEach(b=>{
   b.addEventListener("click",()=>{toolTab=b.dataset.tab;renderTools();});
 });
