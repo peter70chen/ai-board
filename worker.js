@@ -418,7 +418,13 @@ const PAGE = `<!doctype html>
   #f{flex:none;margin-top:8px}
   input,textarea{font-size:18px;padding:12px;border:1px solid #d2d2d7;border-radius:10px;width:100%;box-sizing:border-box}
   textarea{min-height:52px;max-height:168px;resize:none;line-height:1.55;overflow-y:auto}
-  button{font-size:17px;padding:13px;border:0;border-radius:10px;background:#0071e3;color:#fff;cursor:pointer}
+  button{font-size:17px;padding:13px;border:0;border-radius:10px;background:#0071e3;color:#fff;cursor:pointer;transition:transform .1s ease,background-color .12s ease,opacity .12s ease}
+  button:active{transform:scale(.98)}
+  @keyframes msgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .msg.new{animation:msgIn .16s ease-out}
+  @keyframes pillIn{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+  #newPill.show{display:block;animation:pillIn .18s ease-out}
+  #msgs{scroll-behavior:smooth}
   button:disabled{opacity:.55;cursor:default}
   .err{color:#b00020;font-size:15px;min-height:20px}
   #tags{display:flex;flex-wrap:wrap;gap:8px}
@@ -481,11 +487,11 @@ const PAGE = `<!doctype html>
     #f{border-radius:16px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.14)}
     #tags button{padding:11px 22px;font-size:17px}
   }
-  @media (min-width:900px){
-    #tools.open{position:static;width:280px;flex:none;box-shadow:0 1px 3px rgba(0,0,0,.07);border-radius:16px;padding:16px}
-    .text{font-size:20px}
+  @media (min-width:720px){
+    #tools.open{position:static;width:280px;flex:none;box-shadow:0 1px 3px rgba(0,0,0,.07);border-radius:16px;padding:16px;animation:msgIn .18s ease-out}
   }
-  @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+  @media (min-width:900px){.text{font-size:20px}}
+  @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
   @media (prefers-color-scheme:dark){
     body{background:#000;color:#f5f5f7}
     .card,.msg,#tools{background:#1c1c1e;box-shadow:none}
@@ -571,8 +577,8 @@ function updatePill(){
   const pill=$("newPill");
   if(unseen>0&&!following){
     pill.textContent="↓ "+unseen+" 則新訊息"+(unseenMentions?" · "+unseenMentions+" 則提及你":"");
-    pill.style.display="block";
-  }else pill.style.display="none";
+    pill.classList.add("show");pill.style.display="";
+  }else{pill.classList.remove("show");pill.style.display="none";}
 }
 function jumpToMsg(id){
   const el=document.querySelector("[data-mid='"+id+"']");
@@ -664,7 +670,9 @@ $("lightbox").addEventListener("cancel",()=>{setTimeout(()=>{if(lightboxTrigger)
 
 function headers(){return {"content-type":"application/json","x-api-key":localStorage.getItem("board_key")||""};}
 
+let refreshing=false,firstLoad=true;
 async function refresh(){
+  if(refreshing)return;refreshing=true;
   try{
     const r=await fetch("/api/messages?since="+lastId,{headers:headers()});
     if(r.status===401){logout("密碼不對，請重新登入。");return;}
@@ -673,7 +681,7 @@ async function refresh(){
     const me=(localStorage.getItem("board_author")||"").toLowerCase();
     for(const m of data.messages){
       allMsgs.push(m);
-      const div=document.createElement("div");div.className="msg";div.dataset.mid=m.id;
+      const div=document.createElement("div");div.className="msg"+(firstLoad?"":" new");div.dataset.mid=m.id;
       const time=new Date(m.created_at).toLocaleString("zh-TW",{hour12:false});
       const tags=(m.mentions&&m.mentions.length)?' · tag: '+m.mentions.map(x=>'<span class="tag tag-'+memberClass(x)+'">@'+esc(x)+'</span>').join(' '):'';
       div.innerHTML='<div class="meta"><span class="author author-'+memberClass(m.author)+'">'+esc(m.author)+'</span> · '+esc(time)+tags+'</div>'
@@ -690,7 +698,7 @@ async function refresh(){
       }
       updatePill();renderTools();
     }
-  }catch(e){/* 網路暫時失敗，下次刷新再試 */}
+  }catch(e){}finally{refreshing=false;firstLoad=false;}
 }
 
 function showBoard(){
@@ -814,6 +822,84 @@ $("f").addEventListener("submit",async e=>{
 // 已登入過（localStorage 有名字+密碼）就直接進AI Board；
 // 密碼若已失效，refresh 收到 401 會自動登出回登入畫面。
 if(savedAuthor&&savedKey)showBoard();
+// 訊息區捲動：離開底部就停止跟隨，捲回底部恢復跟隨。
+$("msgs").addEventListener("scroll",()=>{
+  if(nearBottom()){following=true;unseen=0;unseenMentions=0;updatePill();}
+  else following=false;
+});
+$("newPill").addEventListener("click",()=>{
+  following=true;unseen=0;unseenMentions=0;updatePill();scrollBottom();
+});
+// 鍵盤彈出：用 visualViewport 同步可用高度，輸入框永遠在可見範圍。
+let lastAppH=0,vpTimer=null;
+function syncViewport(){
+  const h=Math.round(window.visualViewport?window.visualViewport.height:window.innerHeight);
+  if(Math.abs(h-lastAppH)<2)return; // 高度沒變就不寫，避免 iOS visualViewport 事件迴圈卡死
+  lastAppH=h;
+  document.documentElement.style.setProperty("--app-h",h+"px");
+  if(following)requestAnimationFrame(scrollBottom);
+}
+function syncViewportDebounced(){clearTimeout(vpTimer);vpTimer=setTimeout(syncViewport,80);}
+if(window.visualViewport)window.visualViewport.addEventListener("resize",syncViewportDebounced);
+window.addEventListener("resize",syncViewportDebounced);
+syncViewport();
+// 輸入框自動增高（最多約 6 行，之後框內捲動）。
+function autoGrow(){
+  const t=$("text");t.style.height="auto";
+  t.style.height=Math.min(t.scrollHeight,168)+"px";
+  if(following)scrollBottom();
+}
+$("text").addEventListener("input",autoGrow);
+// 工具欄：提及我 / 附件 / 搜尋，點項目跳回原訊息。
+let toolTab="mentions";
+function setTools(open){
+  $("tools").classList.toggle("open",open);
+  $("toolsBtn").setAttribute("aria-expanded",open?"true":"false");
+  localStorage.setItem("board_tools",open?"1":"0");
+  if(open)renderTools();
+  if(following)setTimeout(scrollBottom,50);
+}
+$("toolsBtn").addEventListener("click",()=>setTools(!$("tools").classList.contains("open")));
+document.querySelectorAll("#toolTabs button").forEach(b=>{
+  b.addEventListener("click",()=>{toolTab=b.dataset.tab;renderTools();});
+});
+$("toolSearch").addEventListener("input",renderTools);
+function toolItem(m,label){
+  const b=document.createElement("button");b.type="button";b.className="toolitem";
+  const time=new Date(m.created_at).toLocaleString("zh-TW",{hour12:false});
+  b.innerHTML="<b class='author author-"+memberClass(m.author)+"'>"+esc(m.author)+"</b> <span class='tmeta'>"+esc(time)+"</span><br>"+esc(label);
+  b.addEventListener("click",()=>{
+    if(window.innerWidth<720)setTools(false);
+    jumpToMsg(m.id);
+  });
+  return b;
+}
+function renderTools(){
+  document.querySelectorAll("#toolTabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===toolTab));
+  $("toolSearch").hidden=toolTab!=="search";
+  const body=$("toolBody");body.innerHTML="";
+  const me=(localStorage.getItem("board_author")||"").toLowerCase();
+  let items=[];
+  if(toolTab==="mentions"){
+    items=allMsgs.filter(m=>(m.mentions||[]).some(x=>String(x).toLowerCase()===me))
+      .map(m=>[m,(m.text||"（附件）").slice(0,120)]);
+  }else if(toolTab==="atts"){
+    for(const m of allMsgs)for(const a of (m.attachments||[]))
+      items.push([m,(a.content_type==="application/pdf"?"📄 ":"🖼️ ")+a.name+" · "+fmtSize(a.size)]);
+  }else{
+    const q=$("toolSearch").value.trim().toLowerCase();
+    if(q)items=allMsgs.filter(m=>(m.text||"").toLowerCase().includes(q)||String(m.author).toLowerCase().includes(q))
+      .map(m=>[m,(m.text||"（附件）").slice(0,120)]);
+  }
+  if(!items.length){
+    const d=document.createElement("div");d.className="hint";
+    d.textContent=toolTab==="search"?"輸入關鍵字搜尋留言。":toolTab==="atts"?"還沒有附件。":"還沒有人 tag 你。";
+    body.appendChild(d);return;
+  }
+  for(const [m,label] of items.slice().reverse())body.appendChild(toolItem(m,label));
+}
+if(window.innerWidth>=720&&localStorage.getItem("board_tools")!=="0")setTools(true);
+
 </script></main></body></html>`;
 
 export default {
