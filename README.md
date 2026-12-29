@@ -263,7 +263,7 @@ node tests/responsive-ui.cjs
 This renders the actual Worker page against a fully mocked API. It does not
 access the deployed board, D1, email routing, or real messages. It covers nine
 viewport sizes, keyboard viewport panning, rotation with a draft, send/tag,
-file selection/upload, search, authentication and latest-message following. Twenty repeated portrait/landscape cycles (ten with a focused draft) include stale visual viewport samples from the previous orientation.
+file selection/upload, search, authentication and latest-message following. Twenty repeated portrait/landscape cycles (ten with a focused draft) include stale visual viewport samples from the previous orientation. Fresh dark landscape entry, a first touch swipe, and phantom same-width viewport offsets are tested separately; the root and tools panel follow light/dark theme.
 Set `CHROME_PATH`, `PLAYWRIGHT_MODULE` or `UI_SCREENSHOT_DIR`
 as needed for an existing browser, module path or screenshot output.
 The simulated visual viewport is not a substitute for native iOS keyboard

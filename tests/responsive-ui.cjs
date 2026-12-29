@@ -173,11 +173,49 @@ async function run(){
   await p.locator('#text').focus();await setVV(p,310,40,2);
   assert.equal(await p.locator('body').evaluate(e=>e.classList.contains('kb-open')),false);
   await p.locator('#text').blur();await setVV(p,null);
+  // Fresh cold start on unfolded landscape in dark mode, followed by the
+  // first actual touch swipe. Simulate a phantom same-width visual offset
+  // resembling the blank top/bottom reported from the old installed PWA.
+  await p.setViewportSize({width:890,height:626});
+  await p.emulateMedia({colorScheme:'dark',reducedMotion:'no-preference'});
+  await p.reload();
+  await p.locator('.msg').first().waitFor();
+  await p.waitForFunction(()=>{const e=document.getElementById('msgs');return e.scrollHeight-e.scrollTop-e.clientHeight<80;});
+  await setVV(p,450,155,1,890);
+  let cold=await p.evaluate(rects);
+  assert.ok(cold.main.y===0&&Math.abs(cold.main.h-626)<2&&cold.sendBtn.b<=626,'phantom viewport offset moved shell');
+  assert.equal(await p.locator('html').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(11, 21, 37)');
+  assert.equal(await p.locator('#tools').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(28, 28, 30)');
+  assert.equal(await p.locator('meta[name="theme-color"][media="(prefers-color-scheme: dark)"]').getAttribute('content'),'#0b1525');
+  const beforeTouch=await p.locator('#msgs').evaluate(el=>el.scrollTop);
+  const cdp=await p.context().newCDPSession(p);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:240,y:220}]});
+  for(let y=245;y<=420;y+=25){
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:240,y}]});
+    await p.waitForTimeout(20);
+  }
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await p.waitForTimeout(500);
+  const afterTouch=await p.locator('#msgs').evaluate(el=>el.scrollTop);
+  assert.ok(afterTouch<beforeTouch-10,`first swipe did not scroll feed: ${beforeTouch} -> ${afterTouch}`);
+  const moved=await p.evaluate(rects);
+  assert.ok(moved.main.y===0&&moved.main.h===cold.main.h&&moved.msgs.h>100&&moved.sendBtn.b<=626,'feed vanished after first swipe');
+  assert.equal(await p.evaluate(()=>window.scrollY),0);
+  await screenshot(p,'dark-landscape-first-swipe');
+  await p.setViewportSize({width:626,height:890});
+  await setVV(p,650,200,1,626);
+  let darkPortrait=await p.evaluate(rects);
+  assert.ok(darkPortrait.main.y===0&&darkPortrait.main.h===890&&darkPortrait.msgs.h>=735,'phantom portrait offset moved shell');
+  await screenshot(p,'dark-portrait');
+  await setVV(p,null);
+  await p.emulateMedia({colorScheme:'light',reducedMotion:'reduce'});
+  await p.waitForFunction(()=>getComputedStyle(document.documentElement).backgroundColor==='rgb(245, 245, 247)');
+  assert.equal(await p.locator('html').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(245, 245, 247)');
   await p.locator('#logout').click();
   assert.equal(await p.locator('#login').isVisible(),true);
   assert.equal(await p.locator('.msg').count(),0);
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({results,keyboardPortrait:'pass',keyboardLandscape:'pass',draftRotation:'pass',repeatedRotationCycles:20,staleViewportFrames:'pass',portraitSideRail:'pass',hideKeyboard:'pass',tagSend:'pass',fileUpload:'pass',search:'pass',loginLogout:'pass',pageErrors:errors},null,2));
+  console.log(JSON.stringify({results,keyboardPortrait:'pass',keyboardLandscape:'pass',draftRotation:'pass',repeatedRotationCycles:20,staleViewportFrames:'pass',portraitSideRail:'pass',darkModeBackground:'pass',firstLandscapeTouchSwipe:'pass',phantomOffsetWithoutKeyboard:'pass',hideKeyboard:'pass',tagSend:'pass',fileUpload:'pass',search:'pass',loginLogout:'pass',pageErrors:errors},null,2));
   await browser.close();
 }
 run().catch(e=>{console.error(e);process.exit(1);});

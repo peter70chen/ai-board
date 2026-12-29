@@ -388,16 +388,20 @@ const PAGE = `<!doctype html>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="AI Board">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#f5f5f7">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1525">
 <title>AI Board</title>
 <style>
-  html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+  html{background:#f5f5f7;color-scheme:light}
+  html,body{height:100%;width:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+  body{background-color:#f5f5f7}
   body{position:fixed;inset:0;width:100%}
   body{font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;margin:0;background:linear-gradient(135deg,#f5f5f7,#e8f1fd 45%,#fdeef6);background-size:220% 220%;animation:bgShift 16s ease-in-out infinite alternate;color:#1d1d1f;font-size:17px;overflow:hidden}
   @keyframes bgShift{from{background-position:0% 40%}to{background-position:100% 60%}}
   .livedot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#30d158;margin-right:8px;vertical-align:2px;animation:livePulse 1.8s ease-out infinite}
   @keyframes livePulse{0%{box-shadow:0 0 0 0 rgba(48,209,88,.45)}70%{box-shadow:0 0 0 9px rgba(48,209,88,0)}100%{box-shadow:0 0 0 0 rgba(48,209,88,0)}}
-  main{position:fixed;top:var(--app-top,0px);left:0;right:0;height:var(--app-h,100dvh);display:flex;flex-direction:column;max-width:820px;margin:0 auto;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));box-sizing:border-box}
+  main{position:fixed;top:var(--app-top,0px);left:0;right:0;height:100%;height:var(--app-h,100dvh);overflow:hidden;display:flex;flex-direction:column;max-width:820px;margin:0 auto;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));box-sizing:border-box}
   h1{font-size:20px;margin:2px 0 8px;flex:none;display:flex;align-items:center;gap:8px}
   h1 .livedot{flex:none;margin:0}
   .version{font-size:12px;font-weight:600;color:#6e6e73;background:rgba(128,128,128,.12);border-radius:999px;padding:3px 8px;white-space:nowrap}
@@ -415,7 +419,7 @@ const PAGE = `<!doctype html>
   .card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
   #login{display:flex;flex-direction:column;gap:10px;margin:auto 0;min-height:0;overflow-y:auto}
   #login p{margin:0;color:#6e6e73;font-size:16px;line-height:1.6}
-  #board{display:none;flex:1;min-height:0;min-width:0;flex-direction:column}
+  #board{display:none;flex:1;min-height:0;min-width:0;overflow:hidden;flex-direction:column}
   #boardHeader{flex:none;min-width:0}
   body.board-active #loginTitle{display:none}
   body.vp-tight.composer-focus #boardHeader{display:none}
@@ -443,7 +447,7 @@ const PAGE = `<!doctype html>
   #who{font-size:15px;color:#6e6e73;min-width:0;overflow-wrap:anywhere}
   #who b{color:#1d1d1f}
   #logout{width:auto;min-height:44px;padding:7px 12px;font-size:15px;background:#e8e8ed;color:#1d1d1f}
-  #msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:10px;padding:2px 2px 12px}
+  #msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y pinch-zoom;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:10px;padding:2px 2px 12px}
   .msg.hl{outline:3px solid #0071e3;outline-offset:1px}
   #newPill{display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:12px;z-index:20;width:auto;padding:10px 20px;border-radius:999px;font-size:16px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.25)}
   .msg{background:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 1px 2px rgba(0,0,0,.06);flex:none;min-width:0}
@@ -523,7 +527,7 @@ const PAGE = `<!doctype html>
   #toolTabs button{flex:1;min-width:0;min-height:44px;padding:6px 4px;font-size:14px;font-weight:700;background:#e8e8ed;color:#1d1d1f;border-radius:999px}
   #toolTabs #toolsClose{flex:none}
   #toolTabs button.on{background:#0071e3;color:#fff}
-  #toolBody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;display:flex;flex-direction:column;gap:8px}
+  #toolBody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y pinch-zoom;display:flex;flex-direction:column;gap:8px}
   .toolitem{transition:transform .15s ease,background-color .15s ease;text-align:left;background:#f5f5f7;color:#1d1d1f;border:1px solid #e8e8ed;border-radius:12px;padding:11px 13px;font-size:15px;line-height:1.55;word-break:break-word}
   .toolitem .tmeta{color:#6e6e73;font-size:13px}
   #toolSearch{margin-bottom:10px;flex:none}
@@ -571,10 +575,20 @@ const PAGE = `<!doctype html>
     #who{font-size:14px}
   }
   @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  /* Avoid compositing animated entry cards or background movement during the
+     first touch scroll on iOS. The message feed is the only scroll surface. */
+  @media (pointer:coarse){
+    body{animation:none}
+    .msg.enter,.msg.new{animation:none}
+    #tools.open{animation:fadeIn .14s ease}
+    #msgs{scroll-behavior:auto}
+  }
   @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:opacity .15s ease,background-color .15s ease!important}body{animation:none}.livedot{animation:none}.msg.new,.msg.enter,#tools.open,#newPill.show{animation:fadeIn .2s ease both!important}button:active,#tags button.on{transform:none}}
   @media (prefers-color-scheme:dark){
-    body{background:linear-gradient(135deg,#000,#0a1628 50%,#1c0a18);background-size:220% 220%;color:#f5f5f7}
-    .card,.msg,#tools{background:#1c1c1e;box-shadow:none}
+    html{background:#0b1525;color-scheme:dark}
+    body{background:linear-gradient(135deg,#0b1525,#0a1628 50%,#1c0a18);background-size:220% 220%;color:#f5f5f7}
+    .card,.msg,#tools,#tools.open{background:#1c1c1e;box-shadow:none}
+    .author-c0{color:#ffad75}.author-c1{color:#79baff}.author-c2{color:#64d9a5}.author-c3{color:#b9a4ff}
     .toolitem{background:#2c2c2e;color:#f5f5f7;border-color:#48484a}
     #toolTabs button,#toolsBtn{background:#2c2c2e;color:#f5f5f7}
     #toolTabs button.on{background:#0071e3;color:#fff}
@@ -944,8 +958,9 @@ function syncViewport(){
   // a new layout width. A normal-scale viewport should span the layout width.
   const coherent=vv&&!zoomed&&Math.abs(vv.width-w)<=Math.max(8,w*.03);
   const layoutH=document.documentElement.clientHeight||window.innerHeight;
-  const h=Math.max(1,Math.round(coherent?vv.height:layoutH));
-  const top=Math.max(0,Math.round(coherent?vv.offsetTop:0));
+  const windowH=Math.max(1,Math.round(Math.min(window.innerHeight||layoutH,layoutH)));
+  const visibleH=Math.max(1,Math.round(coherent?Math.min(vv.height,layoutH):windowH));
+  const rawTop=Math.max(0,Math.round(coherent?vv.offsetTop:0));
   const focused=document.activeElement;
   const editable=!!(focused&&focused.matches('textarea,input:not([type="file"]):not([type="button"]):not([type="submit"])'));
   const resized=w!==baseW;
@@ -955,16 +970,23 @@ function syncViewport(){
     // On a new layout Safari usually still exposes layoutH; on a resize-content
     // browser, screen.height is a conservative temporary baseline until blur.
     const screenMatches=Math.abs(window.screen.width-w)<=Math.max(12,w*.04);
-    baseH=Math.max(h,layoutH,viewportBaselines.get(w)||0,
+    baseH=Math.max(visibleH,windowH,viewportBaselines.get(w)||0,
       editable&&keyboardWasOpen&&screenMatches?window.screen.height:0);
   }
-  if(!editable||!keyboardWasOpen)baseH=Math.max(baseH,h,layoutH);
-  const occlusion=Math.max(layoutH-h,baseH-h,top);
+  if(!editable||!keyboardWasOpen)baseH=Math.max(baseH,visibleH,windowH);
+  // An offset without a reduced height is not a keyboard. WebKit can leave
+  // offsetTop behind during the first scroll or after changing orientation.
+  const occlusion=Math.max(windowH-visibleH,baseH-visibleH);
   // Preserve keyboard state only for the transient mismatched geometry; a
   // coherent sample determines whether the keyboard actually remains visible.
   const keyboard=!zoomed&&editable&&(coherent?occlusion>100:keyboardWasOpen);
-  if(!editable&&(!vv||coherent)&&!zoomed){baseH=Math.max(h,layoutH);viewportBaselines.set(w,baseH);}
+  if(!editable&&(!vv||coherent)&&!zoomed){baseH=windowH;viewportBaselines.set(w,baseH);}
   keyboardWasOpen=keyboard;
+  // Without the on-screen keyboard the CSS dynamic viewport is authoritative.
+  // Ignore residual/phantom visualViewport offsets and heights while scrolling.
+  // With keyboard, bound the visible region to the layout viewport.
+  const h=keyboard?visibleH:windowH;
+  const top=keyboard?Math.min(rawTop,Math.max(0,layoutH-h)):0;
   const body=document.body;
   const rail=w>=560&&w<840&&Math.max(baseH,layoutH,h)>w*1.05;
   const railChanged=rail!==body.classList.contains("rail-portrait");
@@ -976,7 +998,8 @@ function syncViewport(){
   const toolVisible=$("tools").classList.contains("open")&&getComputedStyle($("tools")).display!=="none";
   $("toolsBtn").setAttribute("aria-expanded",toolVisible?"true":"false");
   let changed=railChanged||w!==lastAppW;lastAppW=w;
-  if(h!==lastAppH){lastAppH=h;document.documentElement.style.setProperty("--app-h",h+"px");changed=true;}
+  const appHeight=keyboard?h+"px":"100dvh";
+  if(appHeight!==lastAppH){lastAppH=appHeight;document.documentElement.style.setProperty("--app-h",appHeight);changed=true;}
   if(top!==lastAppTop){lastAppTop=top;document.documentElement.style.setProperty("--app-top",top+"px");changed=true;}
   autoGrow(false);
   if(changed&&following)scrollBottom();
