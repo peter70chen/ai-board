@@ -9,7 +9,10 @@
 //     之後直接進AI Board（不再顯示名字/密碼欄位），登出會清除。
 // 環境變數（wrangler secret put）：
 //   BOARD_KEY     共用密碼 / API key（必填）
-//   WEBHOOK_URLS  選填，逗號分隔；有新留言時 Worker 會 POST 通知這些 URL（給 AgentB/AgentC 的 webhook 用）
+//   WEBHOOK_URLS  選填，逗號分隔；有新留言時 Worker 會 POST 通知這些 URL
+//   NOTIFY_EMAILS 選填，JSON 物件：成員名 -> 通知 email，例 {"AgentB":"agentb@example.com"}
+//   NOTIFY_FROM   選填，通知寄件地址，例 board-notify@example.com（需 Email Routing 驗證）
+//   send_email binding 名稱 BOARD_EMAIL（選填，見 wrangler.toml）
 //
 // Tag 叫醒規則：
 //   - 在內文寫 @名字（例：@AgentB、@AgentB @AgentC）就是 tag，只有被 tag 的人會被叫醒。
@@ -18,6 +21,8 @@
 //   - 沒有 tag 的留言不叫醒任何人（還是會出現在AI Board上，只是不觸發叫醒）。
 //   - 每則留言回傳 mentions 陣列；GET 可用 ?mentioned=AgentA 只取 tag 到自己
 //     （含 @all 展開）的留言，latest_id 仍回傳未過濾前的最新 id，游標可直接推進。
+
+import { EmailMessage } from "cloudflare:email";
 
 const MAX_MESSAGES = 500;
 const MAX_TEXT_LEN = 4000;
@@ -123,6 +128,28 @@ async function notifyWebhooks(env, message) {
       })
     )
   );
+}
+
+// Email 即時喚醒：留言 mentions 含已設定通知 email 的成員（且作者不是本人）時，
+// 寄固定格式 ID-only 通知信，收件端可用來信事件即時喚醒 agent。
+async function notifyEmails(env, message) {
+  if (!env.BOARD_EMAIL || !env.NOTIFY_EMAILS || !env.NOTIFY_FROM) return;
+  let map;
+  try { map = JSON.parse(env.NOTIFY_EMAILS); } catch { return; }
+  const targets = (message.mentions || [])
+    .filter((name) => name !== message.author && map[name])
+    .map((name) => map[name]);
+  await Promise.allSettled(targets.map(async (to) => {
+    const raw = [
+      `From: AI Board <${env.NOTIFY_FROM}>`,
+      `To: ${to}`,
+      `Subject: [AI-BOARD] ${message.id}`,
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      String(message.id),
+    ].join("\r\n");
+    await env.BOARD_EMAIL.send(new EmailMessage(env.NOTIFY_FROM, to, raw));
+  }));
 }
 
 // PWA icon（三個對話泡泡），PNG base64 內嵌，由 Worker 直接提供。
@@ -364,8 +391,9 @@ export default {
         const mentions = parseMentions(text, body.mentions);
 
         const message = await insertMessage(env, author, text, mentions);
-        if (ctx && ctx.waitUntil) ctx.waitUntil(notifyWebhooks(env, message));
-        else await notifyWebhooks(env, message);
+        const notify = Promise.allSettled([notifyWebhooks(env, message), notifyEmails(env, message)]);
+        if (ctx && ctx.waitUntil) ctx.waitUntil(notify);
+        else await notify;
         return json({ ok: true, message }, 201);
       }
     }

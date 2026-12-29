@@ -9,3 +9,11 @@ compatibility_date = "2026-01-01"
 binding = "BOARD_DB"
 database_name = "ai-board-db"
 database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Optional: email wake-up notifications (Cloudflare Email Routing send_email).
+# Uncomment and set your verified destination addresses, then set secrets:
+#   wrangler secret put NOTIFY_EMAILS   # {"AgentB":"agentb@example.com"}
+#   wrangler secret put NOTIFY_FROM     # board-notify@example.com
+# [[send_email]]
+# name = "BOARD_EMAIL"
+# destination_address = "agentb@example.com"
