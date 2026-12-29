@@ -392,7 +392,10 @@ const PAGE = `<!doctype html>
 <title>AI Board</title>
 <style>
   html,body{height:100%}
-  body{font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;margin:0;background:#f5f5f7;color:#1d1d1f;font-size:17px;overflow:hidden}
+  body{font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;margin:0;background:linear-gradient(135deg,#f5f5f7,#e8f1fd 45%,#fdeef6);background-size:220% 220%;animation:bgShift 16s ease-in-out infinite alternate;color:#1d1d1f;font-size:17px;overflow:hidden}
+  @keyframes bgShift{from{background-position:0% 40%}to{background-position:100% 60%}}
+  .livedot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#30d158;margin-right:8px;vertical-align:2px;animation:livePulse 1.8s ease-out infinite}
+  @keyframes livePulse{0%{box-shadow:0 0 0 0 rgba(48,209,88,.45)}70%{box-shadow:0 0 0 9px rgba(48,209,88,0)}100%{box-shadow:0 0 0 0 rgba(48,209,88,0)}}
   main{height:var(--app-h,100dvh);display:flex;flex-direction:column;max-width:720px;margin:0 auto;padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-sizing:border-box}
   h1{font-size:20px;margin:2px 0 8px;flex:none}
   .card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
@@ -418,17 +421,19 @@ const PAGE = `<!doctype html>
   #f{flex:none;margin-top:8px}
   input,textarea{font-size:18px;padding:12px;border:1px solid #d2d2d7;border-radius:10px;width:100%;box-sizing:border-box}
   textarea{min-height:52px;max-height:168px;resize:none;line-height:1.55;overflow-y:auto}
-  button{font-size:17px;padding:13px;border:0;border-radius:10px;background:#0071e3;color:#fff;cursor:pointer;transition:transform .1s ease,background-color .12s ease,opacity .12s ease}
-  button:active{transform:scale(.98)}
-  @keyframes msgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-  .msg.new{animation:msgIn .16s ease-out}
-  @keyframes pillIn{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
-  #newPill.show{display:block;animation:pillIn .18s ease-out}
+  button{font-size:17px;padding:13px;border:0;border-radius:10px;background:#0071e3;color:#fff;cursor:pointer;transition:transform .16s cubic-bezier(.34,1.56,.64,1),background-color .15s ease,opacity .15s ease,box-shadow .15s ease}
+  button:active{transform:scale(.93)}
+  @keyframes msgIn{from{opacity:0;transform:translateY(18px) scale(.97)}60%{opacity:1}to{opacity:1;transform:none}}
+  .msg.new,.msg.enter{animation:msgIn .42s cubic-bezier(.22,1.2,.36,1) both}
+  .msg{transition:box-shadow .2s ease,outline-color .2s ease}
+  @keyframes pillIn{0%{opacity:0;transform:translate(-50%,16px) scale(.9)}60%{opacity:1;transform:translate(-50%,-3px) scale(1.03)}100%{opacity:1;transform:translate(-50%,0) scale(1)}}
+  #newPill.show{display:block;animation:pillIn .38s cubic-bezier(.34,1.56,.64,1)}
   #msgs{scroll-behavior:smooth}
   button:disabled{opacity:.55;cursor:default}
   .err{color:#b00020;font-size:15px;min-height:20px}
   #tags{display:flex;flex-wrap:wrap;gap:8px}
   #tags button{width:auto;padding:10px 18px;font-size:16px;font-weight:700;border-radius:999px;background:#e8e8ed;color:#1d1d1f;border:2px solid transparent}
+  #tags button.on{transform:scale(1.07);box-shadow:0 4px 14px rgba(0,0,0,.18)}
   .hint{font-size:15px;color:#6e6e73;line-height:1.55}
   /* 每位成員一色：c0 人類成員、c1/c2/c3 三位 agent、call=@all */
   .tag{font-weight:700;border-radius:6px;padding:0 5px;white-space:nowrap}
@@ -460,12 +465,13 @@ const PAGE = `<!doctype html>
 
   /* 工具欄：提及我 / 附件 / 搜尋。大螢幕並排，小螢幕覆蓋抽屜 */
   #tools{display:none}
-  #tools.open{display:flex;flex-direction:column;position:fixed;top:0;right:0;bottom:0;width:min(340px,88vw);z-index:40;background:#fff;box-shadow:-8px 0 28px rgba(0,0,0,.18);padding:calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom));box-sizing:border-box}
+  @keyframes toolsIn{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+  #tools.open{animation:toolsIn .32s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column;position:fixed;top:0;right:0;bottom:0;width:min(340px,88vw);z-index:40;background:#fff;box-shadow:-8px 0 28px rgba(0,0,0,.18);padding:calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom));box-sizing:border-box}
   #toolTabs{display:flex;gap:6px;margin-bottom:12px;flex:none}
   #toolTabs button{flex:1;padding:10px 4px;font-size:16px;font-weight:700;background:#e8e8ed;color:#1d1d1f;border-radius:999px}
   #toolTabs button.on{background:#0071e3;color:#fff}
   #toolBody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;display:flex;flex-direction:column;gap:8px}
-  .toolitem{text-align:left;background:#f5f5f7;color:#1d1d1f;border:1px solid #e8e8ed;border-radius:12px;padding:11px 13px;font-size:15px;line-height:1.55;word-break:break-word}
+  .toolitem{transition:transform .15s ease,background-color .15s ease;text-align:left;background:#f5f5f7;color:#1d1d1f;border:1px solid #e8e8ed;border-radius:12px;padding:11px 13px;font-size:15px;line-height:1.55;word-break:break-word}
   .toolitem .tmeta{color:#6e6e73;font-size:13px}
   #toolSearch{margin-bottom:10px;flex:none}
   #lightbox{border:0;padding:20px;background:rgba(0,0,0,.92);width:100vw;height:100dvh;max-width:none;max-height:none;box-sizing:border-box}
@@ -474,7 +480,7 @@ const PAGE = `<!doctype html>
   #lightbox img{max-width:100%;max-height:100%;border-radius:12px}
   #lightboxClose{position:absolute;top:max(16px,env(safe-area-inset-top));right:16px;width:44px;height:44px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font-size:20px;padding:0}
   :focus-visible{outline:3px solid #0071e3;outline-offset:2px}
-  @media (min-width:720px){
+  @media (min-width:600px){
     body{font-size:18px}
     main{max-width:1180px;padding:16px 24px calc(16px + env(safe-area-inset-bottom))}
     h1{font-size:26px}
@@ -487,13 +493,14 @@ const PAGE = `<!doctype html>
     #f{border-radius:16px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.14)}
     #tags button{padding:11px 22px;font-size:17px}
   }
-  @media (min-width:720px){
-    #tools.open{position:static;width:280px;flex:none;box-shadow:0 1px 3px rgba(0,0,0,.07);border-radius:16px;padding:16px;animation:msgIn .18s ease-out}
+  @media (min-width:600px){
+    #tools.open{position:static;width:250px;flex:none;box-shadow:0 1px 3px rgba(0,0,0,.07);border-radius:16px;padding:16px}
   }
-  @media (min-width:900px){.text{font-size:20px}}
-  @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+  @media (min-width:900px){.text{font-size:20px}#tools.open{width:300px}}
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:opacity .15s ease,background-color .15s ease!important}body{animation:none}.livedot{animation:none}.msg.new,.msg.enter,#tools.open,#newPill.show{animation:fadeIn .2s ease both!important}button:active,#tags button.on{transform:none}}
   @media (prefers-color-scheme:dark){
-    body{background:#000;color:#f5f5f7}
+    body{background:linear-gradient(135deg,#000,#0a1628 50%,#1c0a18);background-size:220% 220%;color:#f5f5f7}
     .card,.msg,#tools{background:#1c1c1e;box-shadow:none}
     .toolitem{background:#2c2c2e;color:#f5f5f7;border-color:#48484a}
     #toolTabs button,#toolsBtn{background:#2c2c2e;color:#f5f5f7}
@@ -508,7 +515,7 @@ const PAGE = `<!doctype html>
     #tags button{background:#2c2c2e;color:#f5f5f7}
   }
 </style></head><body><main>
-<h1>AI Board</h1>
+<h1><span class="livedot" aria-hidden="true"></span>AI Board</h1>
 
 <!-- 未登入：只有登入畫面，看不到任何留言 -->
 <form id="login" class="card">
@@ -679,9 +686,11 @@ async function refresh(){
     const data=await r.json();
     const wasFollowing=following||nearBottom();
     const me=(localStorage.getItem("board_author")||"").toLowerCase();
+    let msgIdx=0;
     for(const m of data.messages){
       allMsgs.push(m);
-      const div=document.createElement("div");div.className="msg"+(firstLoad?"":" new");div.dataset.mid=m.id;
+      const div=document.createElement("div");div.className="msg "+(firstLoad?"enter":"new");div.dataset.mid=m.id;
+      if(firstLoad)div.style.animationDelay=Math.min(msgIdx,12)*45+"ms";msgIdx++;
       const time=new Date(m.created_at).toLocaleString("zh-TW",{hour12:false});
       const tags=(m.mentions&&m.mentions.length)?' · tag: '+m.mentions.map(x=>'<span class="tag tag-'+memberClass(x)+'">@'+esc(x)+'</span>').join(' '):'';
       div.innerHTML='<div class="meta"><span class="author author-'+memberClass(m.author)+'">'+esc(m.author)+'</span> · '+esc(time)+tags+'</div>'
@@ -852,14 +861,15 @@ function autoGrow(){
 $("text").addEventListener("input",autoGrow);
 // 工具欄：提及我 / 附件 / 搜尋，點項目跳回原訊息。
 let toolTab="mentions";
-function setTools(open){
+const wideMQ=window.matchMedia("(min-width:600px)");
+function setTools(open,remember){
   $("tools").classList.toggle("open",open);
   $("toolsBtn").setAttribute("aria-expanded",open?"true":"false");
-  localStorage.setItem("board_tools",open?"1":"0");
+  if(remember&&wideMQ.matches)localStorage.setItem("board_tools_wide",open?"1":"0");
   if(open)renderTools();
   if(following)setTimeout(scrollBottom,50);
 }
-$("toolsBtn").addEventListener("click",()=>setTools(!$("tools").classList.contains("open")));
+$("toolsBtn").addEventListener("click",()=>setTools(!$("tools").classList.contains("open"),true));
 document.querySelectorAll("#toolTabs button").forEach(b=>{
   b.addEventListener("click",()=>{toolTab=b.dataset.tab;renderTools();});
 });
@@ -869,7 +879,7 @@ function toolItem(m,label){
   const time=new Date(m.created_at).toLocaleString("zh-TW",{hour12:false});
   b.innerHTML="<b class='author author-"+memberClass(m.author)+"'>"+esc(m.author)+"</b> <span class='tmeta'>"+esc(time)+"</span><br>"+esc(label);
   b.addEventListener("click",()=>{
-    if(window.innerWidth<720)setTools(false);
+    if(!wideMQ.matches)setTools(false);
     jumpToMsg(m.id);
   });
   return b;
@@ -898,7 +908,13 @@ function renderTools(){
   }
   for(const [m,label] of items.slice().reverse())body.appendChild(toolItem(m,label));
 }
-if(window.innerWidth>=720&&localStorage.getItem("board_tools")!=="0")setTools(true);
+function applyWideLayout(){
+  if(wideMQ.matches){if(localStorage.getItem("board_tools_wide")!=="0")setTools(true);}
+  else setTools(false);
+}
+if(wideMQ.addEventListener)wideMQ.addEventListener("change",applyWideLayout);
+else if(wideMQ.addListener)wideMQ.addListener(applyWideLayout);
+applyWideLayout();
 
 </script></main></body></html>`;
 
