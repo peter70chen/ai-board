@@ -381,7 +381,7 @@ const MANIFEST = {
 
 const PAGE = `<!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -391,13 +391,18 @@ const PAGE = `<!doctype html>
 <meta name="theme-color" content="#f5f5f7">
 <title>AI Board</title>
 <style>
-  html,body{height:100%}
+  html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+  body{position:fixed;inset:0;width:100%}
   body{font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;margin:0;background:linear-gradient(135deg,#f5f5f7,#e8f1fd 45%,#fdeef6);background-size:220% 220%;animation:bgShift 16s ease-in-out infinite alternate;color:#1d1d1f;font-size:17px;overflow:hidden}
   @keyframes bgShift{from{background-position:0% 40%}to{background-position:100% 60%}}
   .livedot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#30d158;margin-right:8px;vertical-align:2px;animation:livePulse 1.8s ease-out infinite}
   @keyframes livePulse{0%{box-shadow:0 0 0 0 rgba(48,209,88,.45)}70%{box-shadow:0 0 0 9px rgba(48,209,88,0)}100%{box-shadow:0 0 0 0 rgba(48,209,88,0)}}
-  main{height:var(--app-h,100dvh);display:flex;flex-direction:column;max-width:720px;margin:0 auto;padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-sizing:border-box}
+  main{position:fixed;top:var(--app-top,0px);left:0;right:0;height:var(--app-h,100dvh);display:flex;flex-direction:column;max-width:720px;margin:0 auto;padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-sizing:border-box}
   h1{font-size:20px;margin:2px 0 8px;flex:none}
+  body.kb-open main{padding-top:6px;padding-bottom:8px}
+  body.kb-open h1{display:none}
+  body.kb-open #topbar{margin-bottom:4px}
+  #tools{min-height:0}
   .card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
   #login{display:flex;flex-direction:column;gap:10px;margin:auto 0}
   #login p{margin:0;color:#6e6e73;font-size:16px;line-height:1.6}
@@ -761,7 +766,7 @@ document.querySelectorAll("#tags button").forEach(b=>{
     const re=new RegExp(tag+"(?![A-Za-z0-9_-]) ?");
     if(re.test(t))t=t.replace(re,"");
     else t=(t&&!t.endsWith(" ")?t+" ":"")+tag+" ";
-    $("text").value=t;syncTagButtons();$("text").focus();
+    $("text").value=t;syncTagButtons();$("text").focus({preventScroll:true});
   });
 });
 $("text").addEventListener("input",syncTagButtons);
@@ -844,18 +849,34 @@ $("msgs").addEventListener("scroll",()=>{
 $("newPill").addEventListener("click",()=>{
   following=true;unseen=0;unseenMentions=0;updatePill();scrollBottom();
 });
-// 鍵盤彈出：用 visualViewport 同步可用高度，輸入框永遠在可見範圍。
-let lastAppH=0,vpTimer=null;
+// 鍵盤彈出：app 外框跟著 visualViewport 走（offsetTop + height），
+// 訊息區（flex:1）自動縮小、composer 貼在鍵盤上方、兩頁版面不亂。
+// iOS 開鍵盤時 layout viewport 不縮小、visual viewport 會位移，只同步 height
+// 會讓整個畫面被推走；top 也要同步。rAF 節流 + 值沒變不寫，避免事件迴圈卡死。
+let lastAppH=0,lastAppTop=-1,vpRaf=0,baseW=0,baseH=0;
 function syncViewport(){
-  const h=Math.round(window.visualViewport?window.visualViewport.height:window.innerHeight);
-  if(Math.abs(h-lastAppH)<2)return; // 高度沒變就不寫，避免 iOS visualViewport 事件迴圈卡死
-  lastAppH=h;
-  document.documentElement.style.setProperty("--app-h",h+"px");
-  if(following)requestAnimationFrame(scrollBottom);
+  vpRaf=0;
+  const vv=window.visualViewport;
+  const h=Math.round(vv?vv.height:window.innerHeight);
+  const top=Math.round(vv?vv.offsetTop:0);
+  const w=Math.round(vv?vv.width:window.innerWidth);
+  if(w!==baseW){baseW=w;baseH=h;} // 旋轉/摺疊展開換寬度時重設基準
+  if(h>baseH)baseH=h;
+  document.body.classList.toggle("kb-open",baseH-h>120);
+  let changed=false;
+  if(h!==lastAppH){lastAppH=h;document.documentElement.style.setProperty("--app-h",h+"px");changed=true;}
+  if(top!==lastAppTop){lastAppTop=top;document.documentElement.style.setProperty("--app-top",top+"px");changed=true;}
+  if(changed&&following)requestAnimationFrame(scrollBottom);
 }
-function syncViewportDebounced(){clearTimeout(vpTimer);vpTimer=setTimeout(syncViewport,80);}
-if(window.visualViewport)window.visualViewport.addEventListener("resize",syncViewportDebounced);
-window.addEventListener("resize",syncViewportDebounced);
+function queueSyncViewport(){if(!vpRaf)vpRaf=requestAnimationFrame(syncViewport);}
+if(window.visualViewport){
+  window.visualViewport.addEventListener("resize",queueSyncViewport);
+  window.visualViewport.addEventListener("scroll",queueSyncViewport);
+}
+window.addEventListener("resize",queueSyncViewport);
+window.addEventListener("orientationchange",queueSyncViewport);
+// 聚焦後鍵盤動畫期間再補同步幾次，動畫結束版面就定位、不跳動。
+document.addEventListener("focusin",()=>{queueSyncViewport();setTimeout(queueSyncViewport,150);setTimeout(queueSyncViewport,400);});
 syncViewport();
 // 輸入框自動增高（最多約 6 行，之後框內捲動）。
 function autoGrow(){
