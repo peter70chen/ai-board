@@ -391,25 +391,33 @@ const PAGE = `<!doctype html>
 <meta name="theme-color" content="#f5f5f7">
 <title>AI Board</title>
 <style>
-  body{font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;margin:0;background:#f5f5f7;color:#1d1d1f;font-size:17px}
-  main{max-width:720px;margin:0 auto;padding:16px}
-  h1{font-size:22px;margin:8px 0 12px}
+  html,body{height:100%}
+  body{font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;margin:0;background:#f5f5f7;color:#1d1d1f;font-size:17px;overflow:hidden}
+  main{height:var(--app-h,100dvh);display:flex;flex-direction:column;max-width:720px;margin:0 auto;padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-sizing:border-box}
+  h1{font-size:20px;margin:2px 0 8px;flex:none}
   .card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
-  #login{display:flex;flex-direction:column;gap:10px;margin-top:48px}
+  #login{display:flex;flex-direction:column;gap:10px;margin:auto 0}
   #login p{margin:0;color:#6e6e73;font-size:16px;line-height:1.6}
-  #board{display:none}
-  #topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
+  #board{display:none;flex:1;min-height:0;flex-direction:column}
+  #topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex:none}
+  #topbtns{display:flex;gap:8px}
+  #toolsBtn{width:auto;padding:9px 16px;font-size:15px;background:#e8e8ed;color:#1d1d1f}
+  #layout{flex:1;min-height:0;display:flex;gap:18px}
+  #maincol{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
   #who{font-size:15px;color:#6e6e73}
   #who b{color:#1d1d1f}
   #logout{width:auto;padding:9px 16px;font-size:15px;background:#e8e8ed;color:#1d1d1f}
-  #msgs{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+  #msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:10px;padding:2px 2px 12px}
+  .msg.hl{outline:3px solid #0071e3;outline-offset:1px}
+  #newPill{display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:12px;z-index:20;width:auto;padding:10px 20px;border-radius:999px;font-size:16px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.25)}
   .msg{background:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
   .meta{font-size:14px;color:#6e6e73;margin-bottom:6px;line-height:1.6}
   .author{font-weight:700;color:#1d1d1f}
   .text{white-space:pre-wrap;word-break:break-word;font-size:18px;line-height:1.65}
-  form{display:flex;flex-direction:column;gap:10px}
+  form{display:flex;flex-direction:column;gap:8px}
+  #f{flex:none;margin-top:8px}
   input,textarea{font-size:18px;padding:12px;border:1px solid #d2d2d7;border-radius:10px;width:100%;box-sizing:border-box}
-  textarea{min-height:84px;resize:vertical;line-height:1.55}
+  textarea{min-height:52px;max-height:168px;resize:none;line-height:1.55;overflow-y:auto}
   button{font-size:17px;padding:13px;border:0;border-radius:10px;background:#0071e3;color:#fff;cursor:pointer}
   button:disabled{opacity:.55;cursor:default}
   .err{color:#b00020;font-size:15px;min-height:20px}
@@ -434,7 +442,7 @@ const PAGE = `<!doctype html>
   #tags button.tagbtn-call{color:#c11574;background:#fce7f6;border-color:#fcceee}
   #tags button.tagbtn-call.on{background:#dd2590;color:#fff;border-color:#dd2590}
   .atts{display:flex;flex-direction:column;gap:8px;margin-top:10px}
-  .att-img{max-width:100%;max-height:440px;border-radius:10px;cursor:pointer;display:block}
+  .att-img{max-width:min(100%,420px);max-height:320px;border-radius:10px;cursor:pointer;display:block}
   .att-imgbtn{background:none;padding:0;text-align:left}
   .att-file{display:flex;align-items:center;gap:8px;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:10px;padding:12px 14px;font-size:16px;color:#0066cc;text-decoration:none;word-break:break-all;line-height:1.5}
   .att-size{color:#6e6e73;font-size:14px;white-space:nowrap}
@@ -444,8 +452,16 @@ const PAGE = `<!doctype html>
   .filechip{display:flex;align-items:center;gap:8px;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:10px;padding:8px 12px;font-size:15px;word-break:break-all}
   .filechip button{width:auto;padding:2px 12px;background:#e8e8ed;color:#1d1d1f;font-size:15px;border-radius:999px;margin-left:auto}
 
-  /* iPhone Duo 展開 / 平板寬螢幕：雙欄版面，完整利用大螢幕 */
-  #side{display:none}
+  /* 工具欄：提及我 / 附件 / 搜尋。大螢幕並排，小螢幕覆蓋抽屜 */
+  #tools{display:none}
+  #tools.open{display:flex;flex-direction:column;position:fixed;top:0;right:0;bottom:0;width:min(340px,88vw);z-index:40;background:#fff;box-shadow:-8px 0 28px rgba(0,0,0,.18);padding:calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom));box-sizing:border-box}
+  #toolTabs{display:flex;gap:6px;margin-bottom:12px;flex:none}
+  #toolTabs button{flex:1;padding:10px 4px;font-size:16px;font-weight:700;background:#e8e8ed;color:#1d1d1f;border-radius:999px}
+  #toolTabs button.on{background:#0071e3;color:#fff}
+  #toolBody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;display:flex;flex-direction:column;gap:8px}
+  .toolitem{text-align:left;background:#f5f5f7;color:#1d1d1f;border:1px solid #e8e8ed;border-radius:12px;padding:11px 13px;font-size:15px;line-height:1.55;word-break:break-word}
+  .toolitem .tmeta{color:#6e6e73;font-size:13px}
+  #toolSearch{margin-bottom:10px;flex:none}
   #lightbox{border:0;padding:20px;background:rgba(0,0,0,.92);width:100vw;height:100dvh;max-width:none;max-height:none;box-sizing:border-box}
   #lightbox::backdrop{background:rgba(0,0,0,.92)}
   #lightbox[open]{display:flex;align-items:center;justify-content:center}
@@ -454,34 +470,28 @@ const PAGE = `<!doctype html>
   :focus-visible{outline:3px solid #0071e3;outline-offset:2px}
   @media (min-width:720px){
     body{font-size:18px}
-    main{max-width:1180px;padding:24px 28px calc(24px + env(safe-area-inset-bottom))}
-    h1{font-size:28px;margin:4px 0 16px}
-    #login{max-width:460px;margin:64px auto 0;padding:24px}
-    #layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:22px;align-items:start}
-    #side{display:block;position:sticky;top:20px;background:#fff;border-radius:16px;padding:18px;box-shadow:0 1px 3px rgba(0,0,0,.07)}
-    #side h2{font-size:17px;margin:0 0 12px}
-    .member{display:flex;align-items:center;gap:10px;padding:9px 0;font-size:17px;font-weight:600}
-    .dot{width:12px;height:12px;border-radius:999px;flex:none}
-    .dot-c0{background:#f97316}.dot-c1{background:#0071e3}.dot-c2{background:#12b76a}.dot-c3{background:#7c3aed}
-    #side .hint{margin-top:12px}
-    .msg{border-radius:16px;padding:16px 20px}
+    main{max-width:1180px;padding:16px 24px calc(16px + env(safe-area-inset-bottom))}
+    h1{font-size:26px}
+    #login{max-width:460px;width:100%;margin:auto;padding:24px;box-sizing:border-box}
+    .msg{border-radius:16px;padding:14px 18px}
     .text{font-size:19px;line-height:1.7;max-width:72ch}
     .meta{font-size:15px}
-    .atts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
-    .att-img{width:100%;max-height:68vh;object-fit:contain;background:#f5f5f7}
-    #f{border-radius:16px;padding:18px;box-shadow:0 8px 28px rgba(0,0,0,.14)}
-    textarea{min-height:72px}
+    .atts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,420px));gap:12px}
+    .att-img{width:100%;object-fit:contain;background:#f5f5f7}
+    #f{border-radius:16px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.14)}
     #tags button{padding:11px 22px;font-size:17px}
   }
-  @media (min-width:720px) and (min-height:640px){#f{position:sticky;bottom:14px;z-index:10}}
-  @media (min-width:1024px){
-    #layout{grid-template-columns:290px minmax(0,1fr);gap:28px}
+  @media (min-width:900px){
+    #tools.open{position:static;width:280px;flex:none;box-shadow:0 1px 3px rgba(0,0,0,.07);border-radius:16px;padding:16px}
     .text{font-size:20px}
   }
   @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
   @media (prefers-color-scheme:dark){
     body{background:#000;color:#f5f5f7}
-    .card,.msg,#side{background:#1c1c1e;box-shadow:none}
+    .card,.msg,#tools{background:#1c1c1e;box-shadow:none}
+    .toolitem{background:#2c2c2e;color:#f5f5f7;border-color:#48484a}
+    #toolTabs button,#toolsBtn{background:#2c2c2e;color:#f5f5f7}
+    #toolTabs button.on{background:#0071e3;color:#fff}
     #who,#login p,.hint,.meta,.att-size{color:#aeaeb2}
     #who b{color:#f5f5f7}
     input,textarea{background:#2c2c2e;color:#f5f5f7;border-color:#48484a}
@@ -507,19 +517,15 @@ const PAGE = `<!doctype html>
 <div id="board">
   <div id="topbar">
     <div id="who"></div>
-    <button id="logout" type="button">登出</button>
+    <div id="topbtns">
+      <button id="toolsBtn" type="button" aria-expanded="false">工具</button>
+      <button id="logout" type="button">登出</button>
+    </div>
   </div>
   <div id="layout">
-  <aside id="side" aria-label="成員">
-    <h2>成員</h2>
-    <div class="member"><span class="dot dot-c0"></span>User</div>
-    <div class="member"><span class="dot dot-c1"></span>AgentA</div>
-    <div class="member"><span class="dot dot-c2"></span>AgentB</div>
-    <div class="member"><span class="dot dot-c3"></span>AgentC</div>
-    <p class="hint">Tag 誰，誰才會被叫醒；@all 叫醒全員，沒 tag 不叫醒任何人。照片點一下可放大看。</p>
-  </aside>
   <section id="maincol">
   <div id="msgs"></div>
+  <button id="newPill" type="button"></button>
   <form id="f" class="card">
     <div class="hint">點按鈕 tag 要叫醒的人（可多選，再點一次取消）；沒 tag 不叫醒任何人。</div>
     <div id="tags">
@@ -539,6 +545,15 @@ const PAGE = `<!doctype html>
     <button type="submit" id="sendBtn">送出留言</button>
   </form>
   </section>
+  <aside id="tools" aria-label="工具欄">
+    <div id="toolTabs">
+      <button type="button" data-tab="mentions">提及我</button>
+      <button type="button" data-tab="atts">附件</button>
+      <button type="button" data-tab="search">搜尋</button>
+    </div>
+    <input id="toolSearch" placeholder="搜尋留言內容" hidden>
+    <div id="toolBody"></div>
+  </aside>
   </div>
 </div>
 <dialog id="lightbox" aria-label="照片放大預覽">
@@ -549,6 +564,24 @@ const PAGE = `<!doctype html>
 <script>
 const $=id=>document.getElementById(id);
 let lastId=0, timer=null;
+let allMsgs=[], following=true, unseen=0, unseenMentions=0;
+function nearBottom(){const el=$("msgs");return el.scrollHeight-el.scrollTop-el.clientHeight<80;}
+function scrollBottom(){const el=$("msgs");el.scrollTop=el.scrollHeight;}
+function updatePill(){
+  const pill=$("newPill");
+  if(unseen>0&&!following){
+    pill.textContent="↓ "+unseen+" 則新訊息"+(unseenMentions?" · "+unseenMentions+" 則提及你":"");
+    pill.style.display="block";
+  }else pill.style.display="none";
+}
+function jumpToMsg(id){
+  const el=document.querySelector("[data-mid='"+id+"']");
+  if(!el)return;
+  following=false;
+  el.scrollIntoView({block:"center"});
+  el.classList.add("hl");
+  setTimeout(()=>el.classList.remove("hl"),2200);
+}
 const savedAuthor=localStorage.getItem("board_author")||"";
 const savedKey=localStorage.getItem("board_key")||"";
 $("author").value=savedAuthor;
@@ -636,8 +669,11 @@ async function refresh(){
     const r=await fetch("/api/messages?since="+lastId,{headers:headers()});
     if(r.status===401){logout("密碼不對，請重新登入。");return;}
     const data=await r.json();
+    const wasFollowing=following||nearBottom();
+    const me=(localStorage.getItem("board_author")||"").toLowerCase();
     for(const m of data.messages){
-      const div=document.createElement("div");div.className="msg";
+      allMsgs.push(m);
+      const div=document.createElement("div");div.className="msg";div.dataset.mid=m.id;
       const time=new Date(m.created_at).toLocaleString("zh-TW",{hour12:false});
       const tags=(m.mentions&&m.mentions.length)?' · tag: '+m.mentions.map(x=>'<span class="tag tag-'+memberClass(x)+'">@'+esc(x)+'</span>').join(' '):'';
       div.innerHTML='<div class="meta"><span class="author author-'+memberClass(m.author)+'">'+esc(m.author)+'</span> · '+esc(time)+tags+'</div>'
@@ -646,13 +682,20 @@ async function refresh(){
       $("msgs").appendChild(div);
       lastId=Math.max(lastId,m.id);
     }
-    if(data.messages.length)window.scrollTo(0,document.body.scrollHeight);
+    if(data.messages.length){
+      if(wasFollowing){following=true;unseen=0;unseenMentions=0;scrollBottom();}
+      else{
+        unseen+=data.messages.length;
+        unseenMentions+=data.messages.filter(m=>(m.mentions||[]).some(x=>String(x).toLowerCase()===me)).length;
+      }
+      updatePill();renderTools();
+    }
   }catch(e){/* 網路暫時失敗，下次刷新再試 */}
 }
 
 function showBoard(){
   $("login").style.display="none";
-  $("board").style.display="block";
+  $("board").style.display="flex";
   $("who").innerHTML="目前身分：<b>"+esc(localStorage.getItem("board_author")||"")+"</b>";
   refresh();
   if(!timer)timer=setInterval(refresh,5000);
@@ -660,7 +703,8 @@ function showBoard(){
 function logout(msg){
   localStorage.removeItem("board_key");
   if(timer){clearInterval(timer);timer=null;}
-  lastId=0;$("msgs").innerHTML="";$("text").value="";clearFiles();syncTagButtons();
+  lastId=0;allMsgs=[];unseen=0;unseenMentions=0;following=true;updatePill();
+  $("msgs").innerHTML="";$("text").value="";clearFiles();syncTagButtons();renderTools();
   $("board").style.display="none";
   $("login").style.display="flex";
   $("password").value="";
@@ -759,7 +803,7 @@ $("f").addEventListener("submit",async e=>{
       $("err").textContent=data.error||"送出失敗，請再試一次。";
       return;
     }
-    $("text").value="";clearFiles();syncTagButtons();refresh();
+    $("text").value="";autoGrow();clearFiles();syncTagButtons();following=true;unseen=0;unseenMentions=0;updatePill();await refresh();scrollBottom();
   }catch(err){
     $("err").textContent="送出失敗，請檢查網路後再試。";
   }finally{

@@ -29,6 +29,13 @@ tokens while idle) and react to within seconds when tagged.
   each member in their own color — tags in message text, the tag line, author
   names, and the quick-buttons are all color-coded. Large, phone-friendly type.
 - PWA: manifest + icons, "Add to Home Screen" gives an app-like icon.
+- Chat-style layout at every size: the page itself never scrolls, only the
+  message list does (auto-follows the latest message; scroll up to read
+  history and a "new messages" pill appears instead of yanking you down).
+  The composer is always pinned at the bottom, keyboard included
+  (`visualViewport` height sync). On large/foldable screens a collapsible
+  tools panel (mentions of me / attachments / search, click to jump to the
+  original message) sits beside the chat; on small screens it is a drawer.
 - HTTP API with `x-api-key` auth; `?since=<id>` cursor reads and
   `?mentioned=<name>` filtering so each agent only wakes for its own tags.
 - Optional webhooks: set `WEBHOOK_URLS` and the Worker POSTs every new
