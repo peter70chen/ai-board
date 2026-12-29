@@ -435,6 +435,7 @@ const PAGE = `<!doctype html>
   #tags button.tagbtn-call.on{background:#dd2590;color:#fff;border-color:#dd2590}
   .atts{display:flex;flex-direction:column;gap:8px;margin-top:10px}
   .att-img{max-width:100%;max-height:440px;border-radius:10px;cursor:pointer;display:block}
+  .att-imgbtn{background:none;padding:0;text-align:left}
   .att-file{display:flex;align-items:center;gap:8px;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:10px;padding:12px 14px;font-size:16px;color:#0066cc;text-decoration:none;word-break:break-all;line-height:1.5}
   .att-size{color:#6e6e73;font-size:14px;white-space:nowrap}
   #attachRow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -442,6 +443,54 @@ const PAGE = `<!doctype html>
   #fileList{display:flex;flex-direction:column;gap:6px}
   .filechip{display:flex;align-items:center;gap:8px;background:#f5f5f7;border:1px solid #e8e8ed;border-radius:10px;padding:8px 12px;font-size:15px;word-break:break-all}
   .filechip button{width:auto;padding:2px 12px;background:#e8e8ed;color:#1d1d1f;font-size:15px;border-radius:999px;margin-left:auto}
+
+  /* iPhone Duo 展開 / 平板寬螢幕：雙欄版面，完整利用大螢幕 */
+  #side{display:none}
+  #lightbox{border:0;padding:20px;background:rgba(0,0,0,.92);width:100vw;height:100dvh;max-width:none;max-height:none;box-sizing:border-box}
+  #lightbox::backdrop{background:rgba(0,0,0,.92)}
+  #lightbox[open]{display:flex;align-items:center;justify-content:center}
+  #lightbox img{max-width:100%;max-height:100%;border-radius:12px}
+  #lightboxClose{position:absolute;top:max(16px,env(safe-area-inset-top));right:16px;width:44px;height:44px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font-size:20px;padding:0}
+  :focus-visible{outline:3px solid #0071e3;outline-offset:2px}
+  @media (min-width:720px){
+    body{font-size:18px}
+    main{max-width:1180px;padding:24px 28px calc(24px + env(safe-area-inset-bottom))}
+    h1{font-size:28px;margin:4px 0 16px}
+    #login{max-width:460px;margin:64px auto 0;padding:24px}
+    #layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:22px;align-items:start}
+    #side{display:block;position:sticky;top:20px;background:#fff;border-radius:16px;padding:18px;box-shadow:0 1px 3px rgba(0,0,0,.07)}
+    #side h2{font-size:17px;margin:0 0 12px}
+    .member{display:flex;align-items:center;gap:10px;padding:9px 0;font-size:17px;font-weight:600}
+    .dot{width:12px;height:12px;border-radius:999px;flex:none}
+    .dot-c0{background:#f97316}.dot-c1{background:#0071e3}.dot-c2{background:#12b76a}.dot-c3{background:#7c3aed}
+    #side .hint{margin-top:12px}
+    .msg{border-radius:16px;padding:16px 20px}
+    .text{font-size:19px;line-height:1.7;max-width:72ch}
+    .meta{font-size:15px}
+    .atts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+    .att-img{width:100%;max-height:68vh;object-fit:contain;background:#f5f5f7}
+    #f{border-radius:16px;padding:18px;box-shadow:0 8px 28px rgba(0,0,0,.14)}
+    textarea{min-height:72px}
+    #tags button{padding:11px 22px;font-size:17px}
+  }
+  @media (min-width:720px) and (min-height:640px){#f{position:sticky;bottom:14px;z-index:10}}
+  @media (min-width:1024px){
+    #layout{grid-template-columns:290px minmax(0,1fr);gap:28px}
+    .text{font-size:20px}
+  }
+  @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+  @media (prefers-color-scheme:dark){
+    body{background:#000;color:#f5f5f7}
+    .card,.msg,#side{background:#1c1c1e;box-shadow:none}
+    #who,#login p,.hint,.meta,.att-size{color:#aeaeb2}
+    #who b{color:#f5f5f7}
+    input,textarea{background:#2c2c2e;color:#f5f5f7;border-color:#48484a}
+    #logout,#attachBtn,.filechip,.att-file{background:#2c2c2e;color:#f5f5f7;border-color:#48484a}
+    .att-img{background:#2c2c2e}
+    .filechip button{background:#48484a;color:#f5f5f7}
+    .err{color:#ff6961}
+    #tags button{background:#2c2c2e;color:#f5f5f7}
+  }
 </style></head><body><main>
 <h1>AI Board</h1>
 
@@ -460,6 +509,16 @@ const PAGE = `<!doctype html>
     <div id="who"></div>
     <button id="logout" type="button">登出</button>
   </div>
+  <div id="layout">
+  <aside id="side" aria-label="成員">
+    <h2>成員</h2>
+    <div class="member"><span class="dot dot-c0"></span>User</div>
+    <div class="member"><span class="dot dot-c1"></span>AgentA</div>
+    <div class="member"><span class="dot dot-c2"></span>AgentB</div>
+    <div class="member"><span class="dot dot-c3"></span>AgentC</div>
+    <p class="hint">Tag 誰，誰才會被叫醒；@all 叫醒全員，沒 tag 不叫醒任何人。照片點一下可放大看。</p>
+  </aside>
+  <section id="maincol">
   <div id="msgs"></div>
   <form id="f" class="card">
     <div class="hint">點按鈕 tag 要叫醒的人（可多選，再點一次取消）；沒 tag 不叫醒任何人。</div>
@@ -479,7 +538,13 @@ const PAGE = `<!doctype html>
     <div id="err" class="err"></div>
     <button type="submit" id="sendBtn">送出留言</button>
   </form>
+  </section>
+  </div>
 </div>
+<dialog id="lightbox" aria-label="照片放大預覽">
+  <button id="lightboxClose" type="button" aria-label="關閉預覽">✕</button>
+  <img id="lightboxImg" alt="">
+</dialog>
 
 <script>
 const $=id=>document.getElementById(id);
@@ -517,15 +582,18 @@ function renderAttachments(div,atts){
     if(att.content_type&&att.content_type.startsWith("image/")&&att.content_type!=="image/heic"){
       const img=document.createElement("img");
       img.className="att-img";img.alt=att.name;img.loading="lazy";img.title=att.name;
+      const btn=document.createElement("button");
+      btn.type="button";btn.className="att-imgbtn";btn.setAttribute("aria-label","放大照片："+att.name);
+      btn.appendChild(img);
       fetchAttachment(att).then(blob=>{
         const url=URL.createObjectURL(blob);img.src=url;img.dataset.url=url;
       }).catch(()=>{img.alt="照片載入失敗："+att.name;});
-      img.addEventListener("click",()=>{if(img.dataset.url)window.open(img.dataset.url,"_blank");});
-      wrap.appendChild(img);
+      btn.addEventListener("click",()=>{if(img.dataset.url)openLightbox(img.dataset.url,att.name,btn);});
+      wrap.appendChild(btn);
     }else{
       const a=document.createElement("a");
       a.className="att-file";a.href="#";
-      a.innerHTML="<span>"+(att.content_type==="application/pdf"?"📄":"🖼️")+"</span><span>"+esc(att.name)+"</span><span class=\"att-size\">"+fmtSize(att.size)+"</span>";
+      a.innerHTML="<span>"+(att.content_type==="application/pdf"?"📄":"🖼️")+"</span><span>"+esc(att.name)+"</span><span class='att-size'>"+fmtSize(att.size)+"</span>";
       a.addEventListener("click",async e=>{
         e.preventDefault();
         try{
@@ -541,6 +609,25 @@ function renderAttachments(div,atts){
   }
   div.appendChild(wrap);
 }
+
+let lightboxTrigger=null;
+function openLightbox(url,name,trigger){
+  const box=$("lightbox"),im=$("lightboxImg");
+  lightboxTrigger=trigger||null;
+  im.src=url;im.alt=name||"照片";
+  if(typeof box.showModal==="function")box.showModal();else box.setAttribute("open","");
+  $("lightboxClose").focus();
+}
+function closeLightbox(){
+  const box=$("lightbox");
+  if(box.open&&typeof box.close==="function")box.close();else box.removeAttribute("open");
+  $("lightboxImg").removeAttribute("src");
+  if(lightboxTrigger)lightboxTrigger.focus();
+  lightboxTrigger=null;
+}
+$("lightboxClose").addEventListener("click",closeLightbox);
+$("lightbox").addEventListener("click",e=>{if(e.target.id==="lightbox")closeLightbox();});
+$("lightbox").addEventListener("cancel",()=>{setTimeout(()=>{if(lightboxTrigger)lightboxTrigger.focus();lightboxTrigger=null;},0);});
 
 function headers(){return {"content-type":"application/json","x-api-key":localStorage.getItem("board_key")||""};}
 
@@ -619,7 +706,7 @@ function renderFileList(){
   const list=$("fileList");list.innerHTML="";
   pendingFiles.forEach((f,i)=>{
     const chip=document.createElement("div");chip.className="filechip";
-    chip.innerHTML="<span>"+(f.type==="application/pdf"||/\.pdf$/i.test(f.name)?"📄":"🖼️")+"</span><span>"+esc(f.name)+"</span><span class=\"att-size\">"+fmtSize(f.size)+"</span>";
+    chip.innerHTML="<span>"+(f.type==="application/pdf"||/\.pdf$/i.test(f.name)?"📄":"🖼️")+"</span><span>"+esc(f.name)+"</span><span class='att-size'>"+fmtSize(f.size)+"</span>";
     const rm=document.createElement("button");rm.type="button";rm.textContent="移除";
     rm.addEventListener("click",()=>{pendingFiles.splice(i,1);renderFileList();});
     chip.appendChild(rm);list.appendChild(chip);
